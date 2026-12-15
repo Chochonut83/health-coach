@@ -114,7 +114,7 @@ describe('coach', () => {
 
 describe('food lookup', () => {
   const top = (q) => usdaToFood(scoreUsda(list, q)[0]);
-  it.each([['banana', /^Bananas, raw/], ['chicken breast roasted', /breast/i], ['white rice cooked', /^Rice, white.*cooked/], ['large egg', /^Egg/], ['broccoli', /^Broccoli/], ['cheddar cheese', /^Cheese, cheddar/], ['almonds', /^Nuts, almonds/], ['olive oil', /^Oil, olive/], ['salmon', /salmon/i], ['oatmeal', /oat/i], ['sweet potato', /^Sweet potato/], ['apple', /^Apples, raw/], ['greek yogurt', /^Yogurt, Greek/], ['ground beef', /^Beef, ground/]])('%s', (q, re) => { expect(top(q).name).toMatch(re); });
+  it.each([['banana', /^Bananas, raw/], ['chicken breast roasted', /breast/i], ['white rice cooked', /^Rice, white.*cooked/], ['large egg', /^Egg/], ['broccoli', /^Broccoli/], ['cheddar cheese', /^Cheese, cheddar/], ['almonds', /^Nuts, almonds/], ['olive oil', /^Oil, olive/], ['salmon', /salmon/i], ['oatmeal', /oat/i], ['sweet potato', /^Sweet potato/], ['apple', /^Apples, raw/], ['greek yogurt', /^Yogurt, Greek/], ['ground beef', /^Beef, ground/], ['peanut butter', /^Peanut butter, smooth style, with salt/], ['skim milk', /nonfat/]])('%s', (q, re) => { expect(top(q).name).toMatch(re); });
   it('reads Open Food Facts', () => {
     const f = offToFood({ code: '1', product_name: 'Bar', brands: 'X,Y', serving_size: '1 bar (60 g)', serving_quantity: 60, nutriments: { 'energy-kcal_100g': 400, proteins_100g: 33.3, sodium_100g: 0.5, 'vitamin-d_100g': 0.00001 } });
     expect(f.n.kcal).toBe(240); expect(f.n.p).toBeCloseTo(20, 1); expect(f.n.na).toBe(300); expect(f.n.vd).toBeCloseTo(6); expect(f.n.vc).toBeUndefined(); expect(f.brand).toBe('X');

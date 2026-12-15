@@ -45,6 +45,7 @@ export function scoreUsda(list, query, limit = 20) {
     if (hit === ws.length) s += 12;
     if (wantCooked) s += /\b(cooked|baked|roasted|boiled|grilled|broiled)\b/.test(f.text) ? 6 : /\braw\b|uncooked|dry\b/.test(f.text) ? -6 : 0;
     else if (/\braw\b/.test(f.text)) s += 1.2;
+    if (/reduced fat|low fat|lowfat|fat free|nonfat|\blight\b|reduced sodium|low sodium|without salt|unsalted|sugar free|low sugar/.test(f.text) && !/fat|light|lite|salt|sodium|sugar|skim/.test(query.toLowerCase())) s -= 5;
     if (/canned|\bcan\b/.test(f.text) && !/can/.test(query)) s -= 4;
     if (/^(oil|flour|beverages|candies|syrups|gravy|soup|snacks|cereals|salad dressing)\b/.test(f.text) && !ws.some((w) => f.text.startsWith(w))) s -= 7;
     if (/babyfood|infant|imitation|dehydrated|evaporated|meatless|substitute|anhydrous|unprepared|powder|freeze dried|industrial|separable fat/.test(f.text) && !/powder|dehydrated/.test(query)) s -= 8;
