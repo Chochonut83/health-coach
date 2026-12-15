@@ -16,14 +16,50 @@ export const daysBetween = (a, b) => Math.round((keyToDate(b) - keyToDate(a)) / 
 // ---------------------------------------------------------------- portions
 // food: { name, brand, serving: { label, g|null }, units: [{ label, g }], n: {per 1 serving} }
 // item: { food, qty, unit }   unit = 's' (serving) | 'g' | 'u0', 'u1'...
+// A unit's `k` says what it is: 2 = a size of one whole item, 1 = one piece, 0 or missing = a measure.
+const PIECE = /^(each|\d* ?(slice|piece|egg|bar|cookie|cracker|bagel|muffin|roll|bun|wrap|tortilla|patty|fillet|link|sausage|wing|breast|thigh|drumstick|scoop|capsule|packet|stick|waffle|pancake|apple|banana|orange|potato|tomato)s?)\b/i;
 export function unitOptions(food) {
-  const out = [{ id: 's', label: food.serving?.label || 'serving', g: food.serving?.g ?? null }];
+  const out = [{ id: 's', label: food.serving?.label || 'serving', g: food.serving?.g ?? null, k: PIECE.test(food.serving?.label || '') ? 1 : 0 }];
   if (food.serving?.g) {
-    (food.units || []).forEach((u, i) => out.push({ id: `u${i}`, label: u.label, g: u.g }));
-    out.push({ id: 'g', label: food.liquid ? 'ml' : 'g', g: 1 });
+    (food.units || []).forEach((u, i) => out.push({ id: `u${i}`, label: u.label, g: u.g, k: u.k || 0, est: u.est }));
+    out.push({ id: 'g', label: food.liquid ? 'ml' : 'g', g: 1, k: -1 });
   }
   return out;
 }
+
+/** Add units a food doesn't have yet. Always at the end, so portions already saved keep pointing at the right one. */
+export function withUnits(food, extra = []) {
+  const have = new Set((food.units || []).map((u) => u.label)); const add = extra.filter((u) => u.g > 0 && !have.has(u.label));
+  return add.length ? { ...food, units: [...(food.units || []), ...add] } : food;
+}
+
+/** The unit people mean by "one": a medium apple, a large egg, a slice of bread. */
+export function eachUnit(food, size) {
+  const list = unitOptions(food).filter((u) => u.k > 0 && u.g); const by = (f) => list.find(f);
+  if (size) { const hit = by((u) => u.label === size) || by((u) => u.label.startsWith(`${size} `) && !/slice|strip|wedge|leaf|ring/.test(u.label)); if (hit) return hit; }
+  if (/^egg\b/i.test(food.usda || food.name)) { const l = by((u) => u.label === 'large'); if (l) return l; }
+  return by((u) => u.label === 'medium') || by((u) => u.label === 'each') || by((u) => u.k === 2) || by((u) => /^medium (?!slice|strip|wedge|leaf|ring)/.test(u.label)) || by((u) => !/slice|strip|wedge|leaf|ring|tip|ball|half/.test(u.label)) || by((u) => u.label === 'slice') || list[0] || null;
+}
+
+/** How a food opens when picked: one of it if it comes in pieces worth counting, otherwise a cup or 100 g. */
+export function defaultPortion(food, { qty, size } = {}) {
+  const opts = unitOptions(food); const each = eachUnit(food, size); const explicit = size || qty;
+  // Nobody eats one blueberry or a whole watermelon: open those on a slice or a cup unless a count was typed.
+  if (each && (explicit || (each.g >= 15 && each.g <= 300 && !/strip|stick|chip/.test(each.label)) || /^(clove|slice)/.test(each.label))) return { food, qty: qty || 1, unit: each.id };
+  const m = (each?.g > 300 && opts.find((u) => u.k > 0 && /^(slice|medium wedge|wedge)/.test(u.label))) || opts.find((u) => u.k === 0 && u.id !== 's');
+  const oz = opts.find((u) => u.label === 'oz'); const title = food.usda || food.name;
+  if (oz && !explicit && /^(nuts|fish|beef|pork|chicken|turkey|lamb|veal|crustaceans)\b/i.test(title)) return { food, qty: /^nuts/i.test(title) ? 1 : 3, unit: oz.id };
+  return m ? { food, qty: qty || 1, unit: m.id } : { food, qty: food.src === 'usda' ? 100 : qty || 1, unit: food.src === 'usda' ? 'g' : 's' };
+}
+
+/** "2 large bananas" -> { qty: 2, size: 'large' } */
+export function readCount(text) {
+  const t = ` ${String(text).toLowerCase()} `; const WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5 };
+  const n = t.match(/^ (\d+(?:\.\d+)?|½|a|an|one|two|three|four|five|six|half)(?: an?)? (?!%|g |ml |oz |cups? |tbsp |tsp )/); const size = / (cherry|grape) tomato/.test(t) ? 'cherry' : t.match(/ (extra large|extra small|small|medium|large|jumbo) /)?.[1];
+  return { qty: n ? (n[1] === '½' ? 0.5 : WORDS[n[1]] ?? Number(n[1])) : undefined, size };
+}
+
+const plural = (w) => (/(s|x|ch|sh)$/.test(w) ? `${w}es` : /[^aeiou]y$/.test(w) ? `${w.slice(0, -1)}ies` : /leaf$|loaf$|half$/.test(w) ? `${w.slice(0, -1)}ves` : /(potato|tomato)$/.test(w) ? `${w}es` : `${w}s`);
 
 export function factor(item) {
   const { food, qty, unit } = item;
@@ -51,9 +87,12 @@ export function describeAmount(item) {
   const q = Number(item.qty) || 0;
   const label = u?.label || 'serving';
   if (u?.id === 'g') return `${round(q, 0)} ${label}`;
-  // "1 cup, sliced" × 2 reads better as "2 × 1 cup, sliced"
+  // Older entries saved labels such as "1 cup, sliced": "2 × 1 cup, sliced" reads better than "2 1 cup, sliceds".
   if (/^\d/.test(label)) return q === 1 ? label : `${round(q, 2)} × ${label}`;
-  return `${round(q, 2)} ${q === 1 || /s$|\b(ml|g|oz|lb|tsp|tbsp)$/.test(label) ? label : `${label}s`}`;
+  if (q === 1 || u?.k === 2 || /^each$|\b(ml|g|oz|lb|tsp|tbsp)\b/.test(label)) return `${round(q, 2)} ${label}`;
+  if (q < 1) return `${round(q, 2)} ${label}`;
+  const [head, ...rest] = label.split(',');
+  return `${round(q, 2)} ${/s$/.test(head) ? head : plural(head)}${rest.length ? `,${rest.join(',')}` : ''}`;
 }
 
 export const round = (v, dp = 0) => Number((v ?? 0).toFixed(dp));

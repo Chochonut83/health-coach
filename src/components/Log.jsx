@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Busy, Field, Icon, Notice, Segmented, Sheet, errorText, useApp } from './ui.jsx';
 import Portion, { Amount, MacroLine, SOURCE } from './Portion.jsx';
 import FoodForm, { PhotoButton } from './FoodForm.jsx';
-import { describeAmount, itemNutrients, sum } from '../lib/calc.js';
+import { defaultPortion, describeAmount, itemNutrients, readCount, sum, withUnits } from '../lib/calc.js';
 import { fmt } from '../lib/nutrients.js';
 import { MEALS, mealLabel } from '../lib/coach.js';
 import { lookupBarcode, searchMine, searchOff, searchUsda } from '../lib/foods.js';
@@ -40,7 +40,7 @@ export function FoodSearch({ onPick, meals, onMeal, recent = [], autoFocus, onSe
         {mine.length ? <><h3>Your foods</h3>{mine.map((f) => <FoodRow key={f.id} food={f} onClick={() => onPick({ food: f, qty: 1, unit: 's' })} />)}</> : null}
         {off ? <><h3>Packaged foods</h3>{off.length ? off.map((f, i) => <FoodRow key={i} food={f} onClick={() => onPick({ food: f, qty: 1, unit: 's' })} />) : <p className="muted small">No packaged foods match. Try the barcode, or create the food.</p>}</>
           : typed.length > 2 ? <button type="button" className="btn wide" disabled={busy} onClick={online}>{busy ? 'Searching' : 'Search packaged foods'}</button> : null}
-        {usda.length ? <><h3>Common foods</h3>{usda.map((f) => <FoodRow key={f.id} food={f} sub="per 100 g" onClick={() => onPick({ food: f, qty: f.units[0] ? 1 : 100, unit: f.units[0] ? 'u0' : 'g' })} />)}</> : null}
+        {usda.length ? <><h3>Common foods</h3>{usda.map((f) => { const p = defaultPortion(withUnits(f, st.profile.each?.[f.id] || []), readCount(typed)); return <FoodRow key={f.id} food={f} sub={describeAmount(p)} right={<>{fmt('kcal', itemNutrients(p).kcal, false)}<small> cal</small></>} onClick={() => onPick(p)} />; })}</> : null}
       </> : null}
       {!typed && !recent.length && !mealHits.length ? <p className="muted">Foods you log show up here, so the next time is one tap.</p> : null}
     </div>

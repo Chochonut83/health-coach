@@ -1,3 +1,4 @@
+import { withUnits } from './calc.js';
 // Finding foods: the bundled USDA list (works offline) and Open Food Facts (packaged foods).
 
 let cache; let loading;
@@ -12,16 +13,29 @@ export async function loadFoods() {
 export const normal = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/yoghurt/g, 'yogurt').replace(/[^a-z0-9%]+/g, ' ').trim();
 const stem = (w) => (w.length > 4 && w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.length > 4 && /(sh|ch|x|o)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
-const STOP = new Set(['a', 'an', 'the', 'of', 'with', 'and', 'in', 'my', 'some', 'cooked', 'large', 'medium', 'small', 'plain', 'fresh', 'piece']);
+const STOP = new Set(['a', 'an', 'the', 'of', 'with', 'and', 'in', 'my', 'some', 'cooked', 'large', 'medium', 'small', 'plain', 'fresh', 'piece', 'whole', 'each', 'ea', 'one', 'two', 'three', 'extra', 'jumbo', 'half', 'slice', 'slices', 'piece', 'pieces']);
 export const words = (q) => normal(q).split(' ').filter((w) => w && !STOP.has(w)).map(stem);
 
 // Names people use that the USDA list words differently.
-const ALIAS = { coffee: 'coffee brewed', tea: 'tea brewed', milk: 'milk fluid', 'milk 2%': 'milk reduced fat fluid 2%', '2% milk': 'milk reduced fat fluid 2%', 'skim milk': 'milk nonfat fluid', bacon: 'pork cured bacon', pizza: 'pizza cheese topping', hamburger: 'ground beef', oatmeal: 'oats', 'greek yogurt': 'yogurt greek', steak: 'beef sirloin steak', 'peanut butter': 'peanut butter smooth', coke: 'cola', chip: 'potato chips' };
+const ALIAS = {
+  coffee: 'coffee brewed', tea: 'tea brewed', milk: 'milk fluid', 'milk 2%': 'milk reduced fat fluid 2%', '2% milk': 'milk reduced fat fluid 2%', 'skim milk': 'milk nonfat fluid',
+  'cherry tomato': 'tomatoes red ripe raw year round average', 'grape tomato': 'tomatoes red ripe raw year round average', 'scrambled egg': 'egg whole cooked scrambled', 'strip bacon': 'pork cured bacon pre sliced cooked pan fried',
+  bacon: 'pork cured bacon pre sliced cooked pan fried', pizza: 'pizza cheese topping', hamburger: 'ground beef', oatmeal: 'cereals oats regular quick instant cooked water', porridge: 'cereals oats regular quick instant cooked water',
+  'greek yogurt': 'yogurt greek', steak: 'beef top sirloin steak cooked broiled', 'peanut butter': 'peanut butter smooth', coke: 'cola', chips: 'potato chips',
+  'chicken breast': 'chicken broilers breast meat only cooked roasted', 'chicken thigh': 'chicken broilers thigh meat only cooked roasted', 'chicken drumstick': 'chicken broilers drumstick meat only cooked roasted', 'chicken wing': 'chicken broilers wing meat and skin cooked roasted',
+  salmon: 'fish salmon atlantic farmed cooked', orange: 'oranges raw all commercial varieties', cucumber: 'cucumber with peel raw', grapes: 'grapes red or green european raw', 'sweet potato': 'sweet potato cooked baked in skin flesh without salt',
+  'hot dog': 'frankfurter beef', 'hamburger bun': 'rolls hamburger hotdog plain', 'hot dog bun': 'rolls hamburger hotdog plain', tortilla: 'tortillas ready to bake flour', bagel: 'bagels plain enriched', 'english muffin': 'muffins english plain',
+  'whole wheat bread': 'bread whole wheat commercially prepared', 'whole wheat toast': 'bread whole wheat commercially prepared toasted', toast: 'bread white commercially prepared toasted', 'white bread': 'bread white commercially prepared',
+};
+const ALIASES = () => {
+  if (!ALIASES.map) { const e = Object.entries(ALIAS).map(([k, v]) => [words(k).join(' '), v]); ALIASES.raw = new Map(e); ALIASES.map = new Map(e.map(([k, v]) => [k, words(v)])); }
+  return ALIASES.map;
+};
 
 export function usdaToFood(hit) {
   const [id, name, vals, units] = hit.raw;
   const per = {}; hit.keys.forEach((k, i) => { if (vals[i] != null) per[k] = vals[i]; });
-  return { id: `usda-${id}`, src: 'usda', name: tidy(name), brand: '', serving: { label: '100 g', g: 100 }, units: units.map(([label, g]) => ({ label, g })), n: per };
+  return { id: `usda-${id}`, src: 'usda', name: tidy(name), brand: '', serving: { label: '100 g', g: 100 }, units: units.map(([label, g, k]) => ({ label, g, k })), n: per };
 }
 function tidy(n) {
   const s = n.replace(/\s*\(Includes foods for USDA's Food Distribution Program\)/i, '').replace(/, includes USDA commodity.*$/i, '');
@@ -29,9 +43,9 @@ function tidy(n) {
 }
 
 export function scoreUsda(list, query, limit = 20) {
-  let ws = words(query); if (!ws.length) return [];
-  for (const [k, v] of Object.entries(ALIAS)) if (normal(query) === k) ws = words(v);
-  const wantCooked = /cooked|baked|roasted|boiled|grilled/.test(normal(query));
+  let ws = words(query).filter((w) => !/^\d+$/.test(w) && !(w === 'clove' && /garlic/i.test(query))); if (!ws.length) return [];
+  const asked = ws; ws = ALIASES().get(ws.join(' ')) || ws;
+  const wantCooked = /cooked|baked|roasted|boiled|grilled|broiled/.test(`${normal(query)} ${asked === ws ? '' : ALIASES.raw.get(asked.join(' '))}`);
   const out = [];
   for (const f of list) {
     const toks = f.toks || (f.toks = f.text.split(' ').map(stem));
@@ -40,12 +54,14 @@ export function scoreUsda(list, query, limit = 20) {
       const i = toks.indexOf(w);
       if (i >= 0) { hit += 1; s += 10 + (i === 0 ? 8 : i === 1 ? 4 : 0); } else if (w.length > 2 && toks.some((t) => t.startsWith(w))) { hit += 1; s += 5; }
     }
-    if (hit < Math.ceil(ws.length * 0.75)) continue;
+    if (hit < Math.ceil(ws.length * (asked === ws ? 0.75 : 0.9))) continue;
     s -= toks.length * 0.45;
     if (hit === ws.length) s += 12;
     if (wantCooked) s += /\b(cooked|baked|roasted|boiled|grilled|broiled)\b/.test(f.text) ? 6 : /\braw\b|uncooked|dry\b/.test(f.text) ? -6 : 0;
     else if (/\braw\b/.test(f.text)) s += 1.2;
     if (/reduced fat|low fat|lowfat|fat free|nonfat|\blight\b|reduced sodium|low sodium|without salt|unsalted|sugar free|low sugar/.test(f.text) && !/fat|light|lite|salt|sodium|sugar|skim/.test(query.toLowerCase())) s -= 5;
+    if (/\bbaby\b|\bjuice\b|\bpeel raw\b|\bleaves\b/.test(f.text) && !/baby|juice|peel|leaves|leaf/i.test(query)) s -= 6;
+    if (/flesh and skin|with peel|with skin|all commercial varieties|includes skin/.test(f.text)) s += 3;
     if (/canned|\bcan\b/.test(f.text) && !/can/.test(query)) s -= 4;
     if (/^(oil|flour|beverages|candies|syrups|gravy|soup|snacks|cereals|salad dressing)\b/.test(f.text) && !ws.some((w) => f.text.startsWith(w))) s -= 7;
     if (/babyfood|infant|imitation|dehydrated|evaporated|meatless|substitute|anhydrous|unprepared|powder|freeze dried|industrial|separable fat/.test(f.text) && !/powder|dehydrated/.test(query)) s -= 8;
@@ -53,6 +69,19 @@ export function scoreUsda(list, query, limit = 20) {
     out.push([s, f]);
   }
   return out.sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, f]) => f);
+}
+
+/** Give an older saved portion the sizes and pieces from the food list. */
+export async function refreshUnits(food) {
+  const id = /^usda-(\w+)$/.exec(food?.id || '')?.[1]; if (!id) return food;
+  const hit = (await loadFoods()).find((f) => f.raw[0] === id); return hit ? withUnits(food, usdaToFood(hit).units) : food;
+}
+/** "2 slices (75 g)" on a package also means one slice is 37.5 g. */
+export function pieceFromServing(label, g) {
+  const m = /^\s*(\d+(?:\.\d+)?|\d+\/\d+)\s+([a-z][a-z ]{2,18}?)\s*(?:\(|$|\d)/i.exec(label || ''); if (!m || !(g > 0)) return [];
+  const n = m[1].includes('/') ? m[1].split('/').reduce((a, b) => a / b) : Number(m[1]); const w = m[2].toLowerCase();
+  if (!n || n === 1 || /cup|tbsp|tsp|spoon|gram|ounce|\boz|\bml|serving|portion/.test(w)) return [];
+  const one = w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1'); return [{ label: one, g: Number((g / n).toFixed(1)), k: 1 }];
 }
 
 export async function searchUsda(query, limit) { return scoreUsda(await loadFoods(), query, limit).map(usdaToFood); }
@@ -97,7 +126,7 @@ export function offToFood(p) {
     for (const [key, [off, mul]] of Object.entries(OFF_MAP)) { const v = num(nu[`${off}_serving`]); if (v != null) n[key] = v * mul; }
     serving = { label: cleanServing(p.serving_size, sq, liquid), g: sq > 0 ? sq : null };
   }
-  return { src: 'off', name: name || 'Unnamed product', brand: String(Array.isArray(p.brands) ? p.brands[0] || '' : (p.brands || '').split(',')[0]).replace(/^[a-z]{2}:/, '').trim(), barcode: p.code || '', liquid, serving, units: [], n };
+  return { src: 'off', name: name || 'Unnamed product', brand: String(Array.isArray(p.brands) ? p.brands[0] || '' : (p.brands || '').split(',')[0]).replace(/^[a-z]{2}:/, '').trim(), barcode: p.code || '', liquid, serving, units: pieceFromServing(p.serving_size, sq), n };
 }
 function cleanServing(s, g, liquid) {
   const t = String(s || '').trim();

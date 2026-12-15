@@ -16,6 +16,7 @@ This repository holds code only. Everything personal (food, weight, workouts, pr
 
 - **Targets**: Katch-McArdle when body fat is known, otherwise Mifflin-St Jeor. They're refined from the weigh-in trend in steps of at most 150 calories and never go below 1,500 (men) or 1,200 (women).
 - **Food data**: your foods first, then USDA Standard Reference (bundled, works offline), then Open Food Facts for packaged foods. AI estimates are used only when nothing matches, and are labelled.
+- **Counting by the piece**: "1 large banana" uses USDA's measured weights. Where USDA gives one size only, small and large are 0.75 and 1.3 times it. A few common items use typical weights, listed in `scripts/build_foods.py`. You can also set your own weight for one.
 - **Vitamins**: nutrients missing from a label count as unknown, never zero.
 - **Coaching**: the numbers come from `src/lib/coach.js`. AI only rewords them, and a rewrite that adds new figures is thrown away.
 - **Hevy**: automatic with a Hevy Pro API key, or from Hevy's workout export or a screenshot.

@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { computeTargets, dayTotals, itemNutrients, weightTrend, weeklyChange, weighInDue, suggestAdjustment, overLimits, addDays, factor, describeAmount } from '../src/lib/calc.js';
+import { computeTargets, dayTotals, itemNutrients, weightTrend, weeklyChange, weighInDue, suggestAdjustment, overLimits, addDays, factor, describeAmount, defaultPortion, eachUnit, readCount, withUnits, unitOptions } from '../src/lib/calc.js';
 import { eveningAdvice, dayFacts, proteinIdeas, medicineChecks, avoided, afternoonCheck } from '../src/lib/coach.js';
-import { scoreUsda, usdaToFood, normal, offToFood, searchMine, STARTER_FOODS } from '../src/lib/foods.js';
+import { scoreUsda, usdaToFood, normal, offToFood, searchMine, STARTER_FOODS, pieceFromServing } from '../src/lib/foods.js';
 import { readHevyFile, parseTime, fromApi, training, activityFromWorkouts, liftProgress } from '../src/lib/hevy.js';
 import { fromLines } from '../src/lib/assessment.js';
+import { place } from '../src/lib/ai.js';
 import { hedge } from '../src/lib/hedge.js';
 import { toUnit, microTargets } from '../src/lib/nutrients.js';
 
@@ -156,6 +157,21 @@ describe('asking several AI models', () => {
     await expect(hedge([wait(5, 'x', true), wait(5, 'y', true)], { stagger: 1 })).rejects.toThrow(); let n = 0;
     await expect(hedge([wait(5, 'denied', true), () => { n += 1; }], { stagger: 1000, isFatal: (e) => e.message === 'denied' })).rejects.toThrow('denied'); expect(n).toBe(0);
   });
+});
+
+describe('counting by the piece', () => {
+  const get = (q) => usdaToFood(scoreUsda(list, q)[0]); const grams = (p) => factor(p) * p.food.serving.g;
+  const one = (q) => defaultPortion(get(q), readCount(q));
+  it('1 large banana', () => { const p = one('1 large banana'); expect(p.food.name).toMatch(/^Bananas, raw/); expect(describeAmount(p)).toBe('1 large'); expect(grams(p)).toBeCloseTo(136); expect(itemNutrients(p).kcal).toBeCloseTo(121, 0); });
+  it.each([['banana', 118], ['apple', 182], ['2 small apples', 298], ['large egg', 50], ['3 eggs', 150], ['avocado', 136], ['orange', 131], ['large baked potato', 299], ['medium tomato', 123], ['carrot', 61], ['onion', 110], ['peach', 150], ['mango', 275], ['large cucumber', 301], ['pear', 178], ['zucchini', 196], ['kiwi', 69], ['large strawberries', 18], ['2 slices whole wheat bread', 64], ['red pepper', 119], ['half avocado', 68], ['clove garlic', 3], ['6 cherry tomatoes', 102], ['3 strips bacon', 35]])('%s', (q, g) => { expect(Math.round(grams(one(q)))).toBe(g); });
+  it('photos keep the portion that was seen', () => { const b = get('banana'); const c = get('chicken breast'); const P = (f, grams) => place(f, { unit: 'piece', size: 'medium', grams, photo: true }, 1); expect(describeAmount(P(b, 140))).toBe('1 large'); expect(describeAmount(P(c, 80))).toBe('80 g'); expect(describeAmount(place(b, { unit: 'banana', size: 'large', grams: 120 }, 1))).toBe('1 large'); expect(describeAmount(place(b, { unit: 'g', size: 'none', grams: 50 }, 50))).toBe('50 g'); });
+  it('meat and fish open cooked', () => { for (const q of ['steak', 'salmon', 'chicken breast', 'scrambled eggs']) expect(get(q).name).toMatch(/cooked/); });
+  it('every common fruit and vegetable can be counted', () => { for (const q of ['apple', 'banana', 'orange', 'pear', 'peach', 'plum', 'nectarine', 'mango', 'kiwi', 'grapefruit', 'lemon', 'lime', 'strawberries', 'grapes', 'blueberries', 'raspberries', 'cherries', 'pineapple', 'watermelon', 'cantaloupe', 'avocado', 'tomato', 'potato', 'sweet potato', 'carrot', 'onion', 'cucumber', 'zucchini', 'red pepper', 'corn', 'broccoli', 'cauliflower', 'celery', 'mushroom', 'asparagus', 'eggplant', 'beets', 'radishes', 'cabbage', 'lettuce', 'brussels sprouts', 'green beans', 'garlic', 'parsnips', 'tangerine', 'apricot', 'fig', 'papaya']) expect(unitOptions(get(q)).some((u) => u.k > 0), `${q} -> ${get(q).name}`).toBe(true); });
+  it('size order always makes sense', () => { for (const f of list) { const s = f.raw[3].filter((u) => u[2] === 2).map((u) => u[1]); expect(s, f.raw[1]).toEqual([...s].sort((a, b) => a - b)); } });
+  it('adding sizes never changes a saved portion', () => { const old = { name: 'Banana', serving: { g: 100 }, units: [{ label: '1 cup, mashed', g: 225 }], n: { kcal: 89 } }; const e = { food: withUnits(old, get('banana').units), qty: 1, unit: 'u0' }; expect(itemNutrients(e).kcal).toBeCloseTo(200, 0); expect(describeAmount(e)).toBe('1 cup, mashed'); expect(eachUnit(e.food, 'large').g).toBe(136); });
+  it('reads counts', () => { expect(readCount('2 large bananas')).toEqual({ qty: 2, size: 'large' }); expect(readCount('2% milk').qty).toBeUndefined(); expect(readCount('half an avocado').qty).toBe(0.5); expect(readCount('100 g rice').qty).toBeUndefined(); });
+  it('works out one piece from a package serving', () => { expect(pieceFromServing('2 slices (75 g)', 75)).toEqual([{ label: 'slice', g: 37.5, k: 1 }]); expect(pieceFromServing('10 crackers (30 g)', 30)[0].g).toBe(3); expect(pieceFromServing('3/4 cup (175 g)', 175)).toEqual([]); });
+  it('plurals', () => { const f = (label, qty, k = 1) => describeAmount({ food: { serving: { g: 100 }, units: [{ label, g: 10, k }] }, qty, unit: 'u0' }); expect([f('berry', 3), f('leaf', 2), f('large', 2, 2), f('cup, sliced', 2, 0), f('slice', 1), f('each', 4)]).toEqual(['3 berries', '2 leaves', '2 large', '2 cups, sliced', '1 slice', '4 each']); });
 });
 
 describe('assessment lines', () => {

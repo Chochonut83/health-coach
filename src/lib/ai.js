@@ -5,6 +5,7 @@ import { storeReady, isConfigured } from './store.js';
 import { NUTRIENTS, toUnit } from './nutrients.js';
 import { bestUsda, searchMine, searchOff } from './foods.js';
 import { friendly } from './media.js';
+import { eachUnit, unitOptions } from './calc.js';
 import { hedge } from './hedge.js';
 import { FIELD_NAMES, fromLines } from './assessment.js';
 
@@ -47,7 +48,7 @@ const FOOD_SHAPE = {
   heard: 'str',
   items: [{
     name: 'str', brand: 'str', kind: ['=food', '=supplement'], savedId: 'str',
-    amount: 'num', unit: 'str', grams: 'num',
+    amount: 'num', unit: 'str', size: ['=none', '=extra small', '=small', '=medium', '=large', '=extra large', '=jumbo'], grams: 'num',
     usdaQuery: 'str', estimate: EST, confidence: ['=high', '=medium', '=low'], question: 'str',
   }],
   hidden: ['str'],
@@ -58,6 +59,7 @@ const FOOD_RULES = `You turn what someone ate into structured food items for a n
 - If an item matches an entry in SAVED (same product, allowing for loose wording), set savedId to that id, otherwise "".
 - brand: the brand if it was said or is visible, otherwise "".
 - amount + unit: use the person's own units ("2" "scoop"). For photos estimate a natural unit. grams = total edible weight of the whole amount.
+- For things people count (fruit, vegetables, eggs, slices, pieces) use the count: amount 1, unit "banana". size: the size they said or that you can see, "medium" if it is a whole fruit or vegetable and no size was given, otherwise "none".
 - usdaQuery: 2 to 5 generic words as the USDA database would name it, e.g. "chicken breast roasted", "rice white cooked".
 - estimate: nutrition for the WHOLE amount (na in mg, the rest in g). Be realistic about restaurant portions.
 - question: only if one short question would materially change the numbers (e.g. "Was that whey or vegan?"). Otherwise "".
@@ -72,7 +74,7 @@ export async function readFood(input, { foods, supps }) {
   if (input.audio) parts.push(input.audio);
   if (input.images) parts.push(...input.images);
   const r = await ask(parts, FOOD_SHAPE, FOOD_RULES);
-  const items = await Promise.all((r.items || []).map((x) => resolve(x, foods, supps)));
+  const items = await Promise.all((r.items || []).map((x) => resolve({ ...x, photo: !!input.images }, foods, supps)));
   return { heard: r.heard || '', items, hidden: r.hidden || [], from: input.images ? 'photo' : 'voice' };
 }
 
@@ -94,21 +96,35 @@ async function resolve(x, foods, supps) {
     branded ? null : bestUsda(x.usdaQuery || x.name, per100).catch(() => null),
   ]);
   off.forEach((f) => alts.push(place(f, x, amount)));
-  if (usda) alts.push({ food: { ...usda, usda: usda.name, name: cap(x.name) }, qty: Math.round(x.grams) || 100, unit: 'g' });
+  if (usda) alts.push(place({ ...usda, usda: usda.name, name: cap(x.name.replace(/^(extra )?(small|medium|large|jumbo)\s+/i, '')) }, x, amount));
   alts.push(est);
   return { kind: 'food', ...alts[0], alts, question: mine ? '' : x.question || '', confidence: x.confidence };
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Fit the spoken amount ("2 scoops", "150 g") onto a food's own units. */
+/** Fit the spoken amount ("2 scoops", "1 large", "150 g") onto a food's own units. */
 export function place(food, x, amount) {
-  const u = unitWord(x.unit);
+  const u = unitWord(x.unit); const opts = unitOptions(food); const size = x.size && x.size !== 'none' ? x.size : '';
+  // Spoken sizes are taken at their word unless the weights wildly disagree. In a photo the portion seen matters more.
+  const tol = x.photo ? 1.3 : 2.5; const near = (o) => { const r = x.grams > 0 && o.g ? (o.g * amount) / x.grams : 1; return r > 1 / tol && r < tol; };
+  if (x.photo && x.grams > 0 && food.src === 'usda') {
+    const each = eachUnit(food, size); const fit = each?.k === 2 && opts.filter((o) => o.k === 2).sort((a, b) => Math.abs(a.g * amount - x.grams) - Math.abs(b.g * amount - x.grams))[0];
+    return fit && near(fit) ? { food, qty: amount, unit: fit.id } : { food, qty: Math.round(x.grams), unit: 'g' };
+  }
   if (GRAM.test(u) && food.serving?.g) return { food, qty: amount, unit: 'g' };
-  const i = (food.units || []).findIndex((k) => unitWord(k.label).includes(u));
-  if (unitWord(food.serving?.label).includes(u) || u === 'serving') return { food, qty: amount, unit: 's' };
-  if (i >= 0 && food.serving?.g) return { food, qty: amount, unit: `u${i}` };
+  if (food.src !== 'usda' && (u === 'serving' || unitWord(food.serving?.label).includes(u))) return { food, qty: amount, unit: 's' };
+  const named = opts.filter((o) => o.id !== 's' && o.id !== 'g' && unitWord(o.label).split(/[ ,]+/).includes(u)); const exact = named.find((o) => size && o.label.startsWith(size)) || named.find((o) => unitWord(o.label) === u) || named.find((o) => /^medium/.test(o.label)) || named[0];
+  if (exact && near(exact)) return { food, qty: amount, unit: exact.id };
+  const measure = /cup|tbsp|tsp|spoon|oz|ounce|lb|pound|bowl|plate|glass|serving|handful|can|bottle/.test(u); const each = measure ? null : eachUnit(food, size);
+  if (each && near(each)) return { food, qty: amount, unit: each.id };
   if (x.grams > 0 && food.serving?.g) return { food, qty: Math.round(x.grams), unit: 'g' };
   return { food, qty: amount, unit: 's' };
+}
+/** Typical weights for one piece, for foods the list only knows by the cup or the gram. */
+export async function estimateSizes(name) {
+  const r = await ask([{ text: `How much does ONE piece of this food weigh in grams, edible part only, as usually sold or served in Canada: "${String(name).slice(0, 80)}"? piece is the everyday word for one ("plum", "meatball", "slice"). If it can't be counted (a liquid, powder or loose grain), countable is false and the weights are 0.` }], { countable: 'bool', piece: 'str', small: 'num', medium: 'num', large: 'num' });
+  if (!r.countable || !(r.medium > 0) || r.medium > 5000 || !(r.small > 0 && r.small <= r.medium && r.large >= r.medium)) throw friendly('That one isn’t usually counted by the piece. Type what one weighs if you know it.');
+  return [['small', r.small], ['medium', r.medium], ['large', r.large]].map(([label, g]) => ({ label, g: Number(g.toFixed(1)), k: 2, est: true }));
 }
 function estimateFood(x, amount) {
   const n = {}; for (const [k, v] of Object.entries(x.estimate || {})) if (typeof v === 'number' && v >= 0) n[k] = v / (GRAM.test(unitWord(x.unit)) ? 1 : amount);
