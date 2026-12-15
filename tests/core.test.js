@@ -1,0 +1,146 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import { computeTargets, dayTotals, itemNutrients, weightTrend, weeklyChange, weighInDue, suggestAdjustment, overLimits, addDays, factor, describeAmount } from '../src/lib/calc.js';
+import { eveningAdvice, dayFacts, proteinIdeas, medicineChecks, avoided, afternoonCheck } from '../src/lib/coach.js';
+import { scoreUsda, usdaToFood, normal, offToFood, searchMine, STARTER_FOODS } from '../src/lib/foods.js';
+import { readHevyFile, parseTime, fromApi, training, activityFromWorkouts, liftProgress } from '../src/lib/hevy.js';
+import { toUnit, microTargets } from '../src/lib/nutrients.js';
+
+const yr = new Date().getFullYear();
+const man = { sex: 'm', birthYear: yr - 40, heightCm: 180, activity: '1.55', goal: 'maintain' };
+const diesel = STARTER_FOODS[0];
+const E = (food, qty, meal = 'lunch', unit = 's') => ({ food, qty, unit, meal });
+const day = (...es) => ({ entries: Object.fromEntries(es.map((e, i) => [`e${i}`, e])) });
+const db = JSON.parse(fs.readFileSync('public/data/foods.json'));
+const list = db.foods.map((f) => ({ raw: f, keys: db.keys, text: normal(f[1]) }));
+
+describe('targets', () => {
+  it('uses Mifflin-St Jeor without body fat', () => {
+    const t = computeTargets(man, { weightKg: 85 });
+    expect(t.meta.bmr).toBe(10 * 85 + 6.25 * 180 - 200 + 5);
+    expect(t.kcal).toBe(Math.round((t.meta.bmr * 1.55) / 10) * 10);
+  });
+  it('uses lean mass when body fat is known', () => {
+    expect(computeTargets(man, { weightKg: 85, bodyFat: 20 }).meta.bmr).toBe(Math.round(370 + 21.6 * 68));
+  });
+  it('macros add up to calories', () => {
+    for (const goal of ['lose', 'gain', 'recomp', 'maintain']) for (const kg of [55, 85, 130]) {
+      const t = computeTargets({ ...man, goal }, { weightKg: kg });
+      expect(Math.abs(t.p * 4 + t.c * 4 + t.f * 9 - t.kcal)).toBeLessThan(10);
+      expect(t.p).toBeGreaterThan(60); expect(t.c).toBeGreaterThanOrEqual(45);
+    }
+  });
+  it('never goes under the calorie floor, custom or not', () => {
+    const w = { sex: 'f', birthYear: yr - 60, heightCm: 152, activity: '1.2', goal: 'lose', rate: 1 };
+    expect(computeTargets(w, { weightKg: 60 }).kcal).toBeGreaterThanOrEqual(1200);
+    expect(computeTargets({ ...man, useCustom: true, custom: { kcal: 800 } }, { weightKg: 85 }).kcal).toBe(1500);
+    expect(computeTargets({ ...man, goal: 'lose', adjust: -2000 }, { weightKg: 85 }).kcal).toBe(1500);
+  });
+  it('blocks a deficit when underweight or pregnant', () => {
+    expect(computeTargets({ ...man, goal: 'lose' }, { weightKg: 55 }).meta.delta).toBeGreaterThanOrEqual(-5);
+    expect(computeTargets({ ...man, sex: 'f', goal: 'lose', pregnant: true }, { weightKg: 85 }).meta.delta).toBeGreaterThanOrEqual(-5);
+  });
+  it('needs a complete profile', () => { expect(computeTargets({ sex: 'm' }, { weightKg: 80 })).toBeNull(); });
+  it('iron differs by sex and age', () => { expect(microTargets('f', 30).fe).toBe(18); expect(microTargets('f', 55).fe).toBe(8); });
+});
+
+describe('portions and totals', () => {
+  it('two scoops of Diesel', () => { const n = itemNutrients(E(diesel, 2)); expect(n.kcal).toBe(240); expect(n.p).toBe(48); expect(n.vc).toBeUndefined(); });
+  it('grams convert through the serving weight', () => { expect(factor({ food: diesel, qty: 70, unit: 'g' })).toBe(2); });
+  it('reads naturally', () => { expect(describeAmount(E(diesel, 2))).toBe('2 scoops'); expect(describeAmount(E(diesel, 70, 'x', 'g'))).toBe('70 g'); });
+  it('tracks unknown vitamins instead of calling them zero', () => {
+    const t = dayTotals(day(E(diesel, 2), E({ name: 'Orange', serving: { label: 'orange', g: 130 }, n: { kcal: 60, vc: 70 } }, 1)));
+    expect(t.total.vc).toBe(70); expect(t.unknown.vc).toBe(1); expect(t.coverage.vc).toBeCloseTo(0.2, 2);
+  });
+  it('adds supplements and flags upper limits on the right basis', () => {
+    const d = { ...day(E({ name: 'Seeds', serving: { label: 's' }, n: { kcal: 300, mg: 500 } }, 1)), supps: { a: { n: { mg: 200, vd: 125 }, qty: 1 } } };
+    const t = computeTargets(man, { weightKg: 85 });
+    const o = overLimits(dayTotals(d), t.meta.limits).map((x) => x.key);
+    expect(o).toContain('vd'); expect(o).not.toContain('mg');
+  });
+  it('converts supplement units', () => { expect(toUnit('vd', 1000, 'IU')).toBe(25); expect(toUnit('mg', 0.2, 'g')).toBeCloseTo(200); expect(toUnit('b12', 1, 'mg')).toBeCloseTo(1000); expect(toUnit('ca', 5, 'IU')).toBeNull(); });
+});
+
+describe('weight', () => {
+  const today = '2026-12-15';
+  const series = Array.from({ length: 12 }, (_, i) => ({ date: addDays(today, -27 + i * 2), kg: 90 - i * 0.02 }));
+  it('finds the weekly change', () => { expect(weeklyChange(series, today).perWeek).toBeCloseTo(-0.07, 2); expect(weeklyChange(series.slice(0, 3), today)).toBeNull(); });
+  it('smooths', () => { const t = weightTrend([{ date: '2026-12-01', kg: 90 }, { date: '2026-12-02', kg: 92 }]); expect(t[1].trend).toBeLessThan(90.5); });
+  it('prompts about three times a week', () => {
+    let w = []; let n = 0;
+    for (let i = 0; i < 28; i += 1) { const d = addDays('2026-11-02', i); if (weighInDue(w, d)) { n += 1; w = [...w, { date: d, kg: 90 }]; } }
+    expect(n).toBe(12);
+    expect(weighInDue([{ date: today, kg: 1 }], today)).toBe(false);
+  });
+  it('suggests a small calorie step only when intake matched the target', () => {
+    const profile = { ...man, goal: 'lose', rate: 0.5 };
+    const targets = computeTargets(profile, { weightKg: 90 });
+    const mk = (k) => Object.fromEntries(Array.from({ length: 14 }, (_, i) => [addDays(today, -1 - i), day(E({ name: 'x', serving: {}, n: { kcal: k } }, 1))]));
+    const a = suggestAdjustment({ profile, targets, weights: series, days: mk(targets.kcal), today });
+    expect(a.status).toBe('change'); expect(a.step).toBeLessThan(0); expect(a.step).toBeGreaterThanOrEqual(-150);
+    expect(suggestAdjustment({ profile, targets, weights: series, days: mk(targets.kcal + 700), today }).status).toBe('intake');
+    expect(suggestAdjustment({ profile, targets, weights: series, days: {}, today })).toBeNull();
+  });
+});
+
+describe('coach', () => {
+  const targets = computeTargets(man, { weightKg: 85 });
+  const f = (es, extra = {}) => dayFacts({ day: day(...es), days: {}, today: '2026-12-15', targets, profile: man, foods: [diesel], supps: [], weights: [{ date: '2026-12-15', kg: 85 }], ...extra });
+  const meal = (k, p) => E({ name: 'm', serving: {}, n: { kcal: k, p, c: 10, f: 10 } }, 1);
+  it('protein gap with room: suggests your own food first', () => {
+    const a = eveningAdvice(f([meal(targets.kcal - 320, targets.p - 35)]));
+    expect(a.headline).toMatch(/35 g short on protein with 320/); expect(a.tonight[0]).toMatch(/Diesel/);
+  });
+  it('over target: never tells you to compensate', () => {
+    const a = eveningAdvice(f([meal(targets.kcal + 600, targets.p)]));
+    expect(a.headline).toMatch(/600 calories over/); expect(a.tomorrow.join(' ')).toMatch(/Don’t skip meals/);
+  });
+  it('far under: encourages eating, not praise', () => { const a = eveningAdvice(f([meal(900, 60)])); expect(a.mood).toBe('care'); });
+  it('on target', () => { expect(eveningAdvice(f([meal(targets.kcal - 50, targets.p)])).mood).toBe('good'); });
+  it('respects foods you avoid', () => {
+    expect(proteinIdeas({ foods: [{ ...diesel, name: 'Whey vanilla' }], gap: 30, room: 400, avoid: 'dairy, fish' }).every((x) => !/whey|yogurt|cottage|tuna/i.test(x.name))).toBe(true);
+    expect(avoided('almond butter', 'nuts')).toBe(true); expect(avoided('rice', '')).toBe(false);
+  });
+  it('suggestions fit in the calories left', () => { expect(proteinIdeas({ foods: [diesel], gap: 60, room: 150 }).reduce((a, x) => a + x.kcal, 0)).toBeLessThanOrEqual(180); });
+  it('spots the weak meal', () => {
+    const days = Object.fromEntries([1, 2, 3, 4].map((i) => [addDays('2026-12-15', -i), day({ ...meal(400, 8), meal: 'breakfast' }, { ...meal(1000, 45), meal: 'lunch' }, { ...meal(1000, 45), meal: 'dinner' })]));
+    expect(eveningAdvice(f([meal(targets.kcal, targets.p)], { days })).tomorrow.join(' ')).toMatch(/protein at breakfast/);
+  });
+  it('flags medicine combinations', () => { expect(medicineChecks('Synthroid 50', [{ name: 'Iron', n: { fe: 20 } }])).toHaveLength(1); expect(medicineChecks('', [{ name: 'Iron', n: { fe: 20 } }])).toHaveLength(0); });
+  it('afternoon', () => { expect(afternoonCheck(f([meal(1200, 60)]))).toMatch(/calories left/); });
+});
+
+describe('food lookup', () => {
+  const top = (q) => usdaToFood(scoreUsda(list, q)[0]);
+  it.each([['banana', /^Bananas, raw/], ['chicken breast roasted', /breast/i], ['white rice cooked', /^Rice, white.*cooked/], ['large egg', /^Egg/], ['broccoli', /^Broccoli/], ['cheddar cheese', /^Cheese, cheddar/], ['almonds', /^Nuts, almonds/], ['olive oil', /^Oil, olive/], ['salmon', /salmon/i], ['oatmeal', /oat/i], ['sweet potato', /^Sweet potato/], ['apple', /^Apples, raw/], ['greek yogurt', /^Yogurt, Greek/], ['ground beef', /^Beef, ground/]])('%s', (q, re) => { expect(top(q).name).toMatch(re); });
+  it('reads Open Food Facts', () => {
+    const f = offToFood({ code: '1', product_name: 'Bar', brands: 'X,Y', serving_size: '1 bar (60 g)', serving_quantity: 60, nutriments: { 'energy-kcal_100g': 400, proteins_100g: 33.3, sodium_100g: 0.5, 'vitamin-d_100g': 0.00001 } });
+    expect(f.n.kcal).toBe(240); expect(f.n.p).toBeCloseTo(20, 1); expect(f.n.na).toBe(300); expect(f.n.vd).toBeCloseTo(6); expect(f.n.vc).toBeUndefined(); expect(f.brand).toBe('X');
+    expect(offToFood({ product_name: 'No data', nutriments: {} })).toBeNull();
+  });
+  it('finds your own food from speech', () => { expect(searchMine(STARTER_FOODS, 'diesel vanilla ice cream protein powder')[0]?.id).toBe('diesel-vanilla'); });
+});
+
+describe('hevy', () => {
+  const H = 'title,start_time,end_time,description,exercise_title,superset_id,exercise_notes,set_index,set_type,weight_lbs,reps,distance_miles,duration_seconds,rpe\n';
+  const csv = `${H}"Push Day","14 Dec 2026, 17:05","14 Dec 2026, 17:57","good, ""strong""\nsecond line","Bench Press (Barbell)",,"",0,"warmup",95,10,,,\n"Push Day","14 Dec 2026, 17:05","14 Dec 2026, 17:57","","Bench Press (Barbell)",,"",1,"normal",185,8,,,8\n"Push Day","14 Dec 2026, 17:05","14 Dec 2026, 17:57","","Bench Press (Barbell)",,"",2,"normal",185,7,,,9\n"Push Day","14 Dec 2026, 17:05","14 Dec 2026, 17:57","","Plank",,"",0,"normal",,,,60,\n"Pull Day","12 Dec 2026, 09:00","12 Dec 2026, 09:45","","Pull Up",,"",0,"normal",,8,,,\n`;
+  it('reads an export', () => {
+    const [a, b] = readHevyFile(csv); expect(a).toMatchObject({ title: 'Push Day', date: '2026-12-14', minutes: 52, sets: 3, id: '2026-12-14-1705' });
+    expect(a.exercises[0].sets).toBe(2); expect(a.exercises[0].kg).toBeCloseTo(83.9, 1); expect(a.exercises[0].reps).toBe(8); expect(b.title).toBe('Pull Day');
+  });
+  it('reads every date style Hevy has used', () => {
+    for (const [s, h] of [['18 Nov 2026, 18:22', 18], ['Nov 18, 2026, 6:22 PM', 18], ['2026-11-18 18:22:00', 18], ['Nov 18, 2026, 12:22 AM', 0], ['Nov 18, 2026, 12:22 PM', 12]]) { const d = parseTime(s); expect([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()]).toEqual([2026, 10, 18, h, 22]); }
+  });
+  it('rejects the wrong file kindly', () => { expect(() => readHevyFile('date,weight_kg,fat_percent\n1,2,3')).toThrow(/measurements/); expect(() => readHevyFile('a,b\n1,2')).toThrow(/Export Workouts/); });
+  it('file and API give the same workout id', () => {
+    const t = new Date(2026, 11, 14, 17, 5); const w = fromApi({ title: 'Push Day', start_time: t.toISOString(), end_time: new Date(t.getTime() + 52 * 60000).toISOString(), exercises: [{ title: 'Bench Press (Barbell)', sets: [{ type: 'normal', weight_kg: 84, reps: 8 }] }] });
+    expect(w.id).toBe(readHevyFile(csv)[0].id); expect(w.volume).toBe(672);
+  });
+  it('drives training insight', () => {
+    const today = '2026-12-15'; const ws = Array.from({ length: 16 }, (_, i) => ({ id: `${i}`, date: addDays(today, -i * 3), at: 0, sets: 10, minutes: 50, title: 'Lift', exercises: [{ name: 'Squat', sets: 3, kg: 100 - i, reps: 5 }] }));
+    const t = training(ws, today); expect(t.today.title).toBe('Lift'); expect(t.week).toBe(3); expect(t.perWeek).toBeGreaterThan(2); expect(activityFromWorkouts(4, '1.375')).toBe('1.55'); expect(activityFromWorkouts(4, '1.55')).toBeNull(); expect(activityFromWorkouts(null, '1.2')).toBeNull();
+    expect(liftProgress(ws, today)[0].pct).toBeGreaterThan(0);
+    const targets = computeTargets(man, { weightKg: 85 }); const f = dayFacts({ day: day(E({ name: 'm', serving: {}, n: { kcal: targets.kcal - 300, p: targets.p - 40 } }, 1)), days: {}, today, targets, profile: man, foods: [diesel], supps: [], weights: [], workouts: ws });
+    expect(eveningAdvice(f).tonight.join(' ')).toMatch(/trained today \(Lift, 50 minutes\)/);
+  });
+});

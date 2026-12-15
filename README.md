@@ -1,0 +1,38 @@
+# Health Coach
+
+A private nutrition log and coach for one person. Installs to a phone's home screen.
+
+This repository holds code only. Everything personal (food, weight, workouts, profile) lives in the owner's own Firebase project, and the rules in `firestore.rules` let only the first account that signed in read or write it.
+
+| Tab | What it does |
+| --- | --- |
+| **Today** | Calories and macros left, meals, supplements, vitamins, workouts, and the "That was my last meal" button |
+| **+** | Add food by voice, photo, barcode, search or typing |
+| **Foods** | Saved foods, pre-built meals and supplements |
+| **Trends** | Weight trend, calorie and protein history, Hevy workouts, fitness assessments, calorie adjustments |
+| **Coach** | Evening advice, weekly patterns and questions |
+
+## How it works
+
+- **Targets**: Katch-McArdle when body fat is known, otherwise Mifflin-St Jeor. They're refined from the weigh-in trend in steps of at most 150 calories and never go below 1,500 (men) or 1,200 (women).
+- **Food data**: your foods first, then USDA Standard Reference (bundled, works offline), then Open Food Facts for packaged foods. AI estimates are used only when nothing matches, and are labelled.
+- **Vitamins**: nutrients missing from a label count as unknown, never zero.
+- **Coaching**: the numbers come from `src/lib/coach.js`. AI only rewords them, and a rewrite that adds new figures is thrown away.
+- **Hevy**: automatic with a Hevy Pro API key, or from Hevy's workout export or a screenshot.
+
+## Setup notes
+
+- Firebase: Google sign-in, Firestore (Montréal), AI Logic with the Gemini Developer API, App Check with reCAPTCHA Enterprise. Public identifiers are in `src/config.js`.
+- `firestore.rules` is published by hand in the Firebase console. Pushing code doesn't change the rules.
+- Every push to `main` runs the tests and publishes to GitHub Pages.
+
+## Development
+
+```bash
+npm install
+npm run dev            # needs localhost in Firebase's authorized domains
+npm test               # calculations, coaching, food lookup, Hevy import
+npm run test:screens   # walks the app at phone size, with AI and network faked
+```
+
+Food data: USDA National Nutrient Database for Standard Reference, Release 28 (public domain). Packaged foods: [Open Food Facts](https://openfoodfacts.org), Open Database Licence.

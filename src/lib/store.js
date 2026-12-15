@@ -1,0 +1,128 @@
+// Data layer. One signed-in owner; everything lives under users/{uid}.
+//   users/{uid}                 { profile }
+//   users/{uid}/days/{date}     { date, entries: {id: {food, qty, unit, meal, at}}, supps: {id: {...}}, activity, coach, closedAt }
+//   users/{uid}/foods|meals|supps|assessments/{id}
+//   users/{uid}/weights/{date}  { date, kg, at }
+//   users/{uid}/workouts/{date-time}  from Hevy
+//   users/{uid}/private/hevy    { key }   the owner's Hevy key; never exported or sent to the AI
+//   app/owner                   { uid }   set once by the first sign-in; nobody else can get in after that
+import { firebaseConfig, appCheckSiteKey } from '../config.js';
+import { addDays, dayKey } from './calc.js';
+
+const COLLECTIONS = ['foods', 'meals', 'supps', 'weights', 'assessments', 'workouts'];
+export const HISTORY_DAYS = 120;
+export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const empty = () => ({ profile: {}, days: {}, foods: [], meals: [], supps: [], weights: [], assessments: [], workouts: [] });
+
+// ---------------------------------------------------------------- Firebase
+async function firebaseStore() {
+  const [{ initializeApp }, A, F] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')]);
+  const app = initializeApp(firebaseConfig);
+  if (appCheckSiteKey) {
+    const C = await import('firebase/app-check');
+    try { C.initializeAppCheck(app, { provider: new C.ReCaptchaEnterpriseProvider(appCheckSiteKey), isTokenAutoRefreshEnabled: true }); } catch (e) { console.warn('App Check', e); }
+  }
+  const auth = A.getAuth(app);
+  const db = F.initializeFirestore(app, {
+    localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }),
+    ignoreUndefinedProperties: true,
+  });
+  const sub = (uid, c, id) => (id ? F.doc(db, 'users', uid, c, id) : F.collection(db, 'users', uid, c));
+  let uid = null; let onError = () => {};
+  // Writes land in the offline cache at once and sync later, so screens never wait for the network.
+  const go = (p) => { p.catch((e) => onError(e)); };
+
+  return {
+    mode: 'firebase', app,
+    onError: (f) => { onError = f; },
+    onAuth: (cb) => A.onAuthStateChanged(auth, cb),
+    async signInGoogle() {
+      const p = new A.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
+      await A.signInWithPopup(auth, p);
+    },
+    signOut: async () => { await A.signOut(auth); },
+    /** First account in becomes the owner. Returns false for anyone else. */
+    async checkOwner(user) {
+      const ref = F.doc(db, 'app', 'owner');
+      const known = `hc-owner-${user.uid}`;
+      try {
+        const s = await F.getDoc(ref);
+        if (!s.exists()) await F.setDoc(ref, { uid: user.uid });
+        else if (s.data().uid !== user.uid) return false;
+        try { localStorage.setItem(known, '1'); } catch { /* private mode */ }
+        return true;
+      } catch (e) {
+        if (e.code === 'permission-denied') return false;
+        let ok = false; try { ok = localStorage.getItem(known) === '1'; } catch { /* private mode */ }
+        if (ok) return true; // offline, but this phone already proved ownership
+        throw e;
+      }
+    },
+    subscribe(id, cb) {
+      uid = id; const st = empty(); const seen = new Set();
+      const push = (k) => { seen.add(k); if (seen.size >= COLLECTIONS.length + 2) cb({ ...st }); };
+      const fail = (e) => onError(e);
+      const un = [
+        F.onSnapshot(F.doc(db, 'users', uid), (s) => { st.profile = s.data()?.profile || {}; push('profile'); }, fail),
+        F.onSnapshot(F.query(sub(uid, 'days'), F.where('date', '>=', addDays(dayKey(), -HISTORY_DAYS))), (s) => { st.days = Object.fromEntries(s.docs.map((d) => [d.id, d.data()])); push('days'); }, fail),
+        ...COLLECTIONS.map((c) => F.onSnapshot(c === 'workouts' ? F.query(sub(uid, c), F.where('date', '>=', addDays(dayKey(), -HISTORY_DAYS))) : sub(uid, c), (s) => { st[c] = s.docs.map((d) => ({ ...d.data(), id: d.id })); push(c); }, fail)),
+      ];
+      return () => un.forEach((u) => u());
+    },
+    setProfile: (patch) => go(F.setDoc(F.doc(db, 'users', uid), { profile: patch }, { merge: true })),
+    setDay: (date, patch) => go(F.setDoc(sub(uid, 'days', date), { ...patch, date }, { merge: true })),
+    removeFromDay: (date, kind, id) => go(F.updateDoc(sub(uid, 'days', date), { [`${kind}.${id}`]: F.deleteField() })),
+    put: (c, id, data) => go(F.setDoc(sub(uid, c, id), strip(data))),
+    putMany(c, list) { for (let i = 0; i < list.length; i += 400) { const b = F.writeBatch(db); list.slice(i, i + 400).forEach((x) => b.set(sub(uid, c, x.id), strip(x))); go(b.commit()); } },
+    remove: (c, id) => go(F.deleteDoc(sub(uid, c, id))),
+    getSecret: async (n) => (await F.getDoc(sub(uid, 'private', n))).data()?.key || '',
+    setSecret: (n, key) => go(key ? F.setDoc(sub(uid, 'private', n), { key }) : F.deleteDoc(sub(uid, 'private', n))),
+    async exportAll() {
+      const out = { exportedAt: new Date().toISOString(), profile: (await F.getDoc(F.doc(db, 'users', uid))).data()?.profile || {} };
+      for (const c of ['days', ...COLLECTIONS]) out[c] = (await F.getDocs(sub(uid, c))).docs.map((d) => ({ id: d.id, ...d.data() }));
+      return out;
+    },
+    async wipe() {
+      for (const c of ['days', 'private', ...COLLECTIONS]) {
+        const docs = (await F.getDocs(sub(uid, c))).docs;
+        for (let i = 0; i < docs.length; i += 400) { const b = F.writeBatch(db); docs.slice(i, i + 400).forEach((d) => b.delete(d.ref)); await b.commit(); }
+      }
+      await F.deleteDoc(F.doc(db, 'users', uid));
+    },
+  };
+}
+const strip = ({ id, ...rest }) => rest;
+
+// ---------------------------------------------------------------- On this device only (before Firebase is connected, and for tests)
+function merge(a, b) {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = v && typeof v === 'object' && !Array.isArray(v) && a?.[k] && typeof a[k] === 'object' && !Array.isArray(a[k]) ? merge(a[k], v) : v;
+  return out;
+}
+function localStore() {
+  const KEY = 'health-coach-demo';
+  let st = empty(); let cb = () => {}; let user = null; let authCb = () => {};
+  try { const r = JSON.parse(localStorage.getItem(KEY)); if (r) { st = { ...st, ...r.st }; user = r.user; } } catch { /* start fresh */ }
+  const save = () => { st = { ...st }; try { localStorage.setItem(KEY, JSON.stringify({ st, user })); } catch { /* storage full or blocked */ } cb(st); };
+  return {
+    mode: 'local', onError() {},
+    onAuth(f) { authCb = f; setTimeout(() => f(user), 0); return () => {}; },
+    async signInGoogle() { user = { uid: 'local', displayName: 'You' }; save(); authCb(user); },
+    async signOut() { user = null; save(); authCb(null); },
+    async checkOwner() { return true; },
+    subscribe(_, f) { cb = f; setTimeout(() => f(st), 0); return () => { cb = () => {}; }; },
+    setProfile(p) { st.profile = merge(st.profile, p); save(); },
+    setDay(d, p) { st.days = { ...st.days, [d]: { ...merge(st.days[d] || {}, p), date: d } }; save(); },
+    removeFromDay(d, kind, id) { const day = { ...st.days[d], [kind]: { ...st.days[d]?.[kind] } }; delete day[kind][id]; st.days = { ...st.days, [d]: day }; save(); },
+    put(c, id, data) { st[c] = [...st[c].filter((x) => x.id !== id), { ...data, id }]; save(); },
+    putMany(c, list) { const ids = new Set(list.map((x) => x.id)); st[c] = [...st[c].filter((x) => !ids.has(x.id)), ...list]; save(); },
+    async getSecret(n) { return localStorage.getItem(`${KEY}-${n}`) || ''; },
+    setSecret(n, k) { if (k) localStorage.setItem(`${KEY}-${n}`, k); else localStorage.removeItem(`${KEY}-${n}`); },
+    remove(c, id) { st[c] = st[c].filter((x) => x.id !== id); save(); },
+    async exportAll() { return { exportedAt: new Date().toISOString(), ...st }; },
+    async wipe() { st = empty(); save(); },
+  };
+}
+
+export const isConfigured = !!firebaseConfig && import.meta.env.MODE !== 'demo';
+export const storeReady = isConfigured ? firebaseStore() : Promise.resolve(localStore());

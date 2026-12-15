@@ -1,0 +1,33 @@
+rules_version = '2';
+
+// Health Coach: one owner, nobody else.
+// The first account to sign in claims the app by creating app/owner. After that the claim can't be
+// changed or deleted from the app, and every other account is refused.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isOwner() {
+      return signedIn()
+        && get(/databases/$(database)/documents/app/owner).data.uid == request.auth.uid;
+    }
+
+    match /app/owner {
+      allow get: if signedIn() && (resource == null || resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid;
+      allow list, update, delete: if false;
+    }
+
+    match /users/{uid}/{document=**} {
+      allow read, write: if isOwner() && request.auth.uid == uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
