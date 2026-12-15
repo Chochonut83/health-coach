@@ -144,6 +144,15 @@ export async function lookupBarcode(code) {
   return { ...d.product, food: offToFood({ ...d.product, code: digits }) };
 }
 
+/** A scanned code: one of the person's own foods, a packaged food, or the start of a new one. */
+export async function findByBarcode(code, foods) {
+  const digits = String(code).replace(/\D/g, ''); const bare = digits.replace(/^0+/, '');
+  const own = bare && foods.find((f) => f.barcode && f.barcode.replace(/\D/g, '').replace(/^0+/, '') === bare); if (own) return { food: own };
+  let r; try { r = await lookupBarcode(digits); } catch (e) { throw e.friendly ? e : Object.assign(new Error('The barcode lookup isn’t answering. Try again, or create the food from its label.'), { friendly: true }); }
+  return r?.food ? { food: r.food, fresh: true } : { draft: { barcode: digits, name: r?.product_name || '', brand: (Array.isArray(r?.brands) ? r.brands[0] : r?.brands) || '' } };
+}
+export const NOT_FOUND = 'That product isn’t in the database yet. Add it once from the label, and next time the barcode will find it.';
+
 export async function searchOff(query, limit = 12) {
   const q = words(query).join(' ') ? normal(query) : '';
   if (q.length < 3) return [];

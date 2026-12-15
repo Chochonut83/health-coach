@@ -5,7 +5,7 @@ import FoodForm, { PhotoButton } from './FoodForm.jsx';
 import { defaultPortion, describeAmount, itemNutrients, readCount, sum, withUnits } from '../lib/calc.js';
 import { fmt } from '../lib/nutrients.js';
 import { MEALS, mealLabel } from '../lib/coach.js';
-import { lookupBarcode, searchMine, searchOff, searchUsda } from '../lib/foods.js';
+import { NOT_FOUND, findByBarcode, searchMine, searchOff, searchUsda } from '../lib/foods.js';
 import { aiAvailable, readFood } from '../lib/ai.js';
 import { imagePart, startRecording } from '../lib/media.js';
 import { newId } from '../lib/store.js';
@@ -47,6 +47,34 @@ export function FoodSearch({ onPick, meals, onMeal, recent = [], autoFocus, onSe
   );
 }
 
+/** The last dozen different foods logged, newest first. */
+function useRecent() {
+  const { st } = useApp();
+  return useMemo(() => {
+    const seen = new Set(); const out = [];
+    for (const d of Object.keys(st.days).sort().reverse()) for (const e of Object.values(st.days[d].entries || {}).sort((a, b) => (b.at || 0) - (a.at || 0))) { const k = `${e.food.name}|${e.food.brand}`; if (!seen.has(k)) { seen.add(k); out.push(e); } if (out.length >= 12) return out; }
+    if (!out.length) st.foods.slice(0, 5).forEach((f) => out.push({ food: f, qty: 1, unit: 's' }));
+    return out;
+  }, [st.days, st.foods]);
+}
+
+/** Choose one food by search, barcode or by hand. Gives back { food, qty, unit, fresh }; fresh ones aren't in the person's foods yet. */
+export function FoodPicker({ title, start = 'search', known = [], onPick, onClose, children }) {
+  const { st, store } = useApp(); const recent = useRecent(); const [view, setView] = useState(start); const [draft, setDraft] = useState(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const search = () => { setErr(''); setDraft(null); setView('search'); };
+  async function code(c) {
+    setView('search'); setErr(''); setBusy(true);
+    try { const r = await findByBarcode(c, [...st.foods, ...known]); if (r.food) onPick({ food: r.food, qty: 1, unit: 's', fresh: !!r.fresh || known.includes(r.food) }); else { setDraft(r.draft); setView('form'); } } catch (e) { setErr(errorText(e)); } finally { setBusy(false); }
+  }
+  if (view === 'form') return <FoodForm start={draft || {}} intro={draft?.barcode ? NOT_FOUND : null} onClose={search} onSave={(f) => { store.put('foods', f.id, f); onPick({ food: f, qty: 1, unit: 's', fresh: false }); }} />;
+  return <Sheet full title={view === 'scan' ? 'Scan a barcode' : title} onClose={onClose} back={view === 'scan' ? search : onClose}>
+    {view === 'scan' ? <Suspense fallback={<Busy>Getting the scanner ready</Busy>}><Scanner onCode={code} /></Suspense> : <>
+      <button type="button" className="btn wide" disabled={busy} onClick={() => { setErr(''); setView('scan'); }}><Icon name="barcode" size={20} /> Scan a barcode</button>
+      {busy ? <Busy>Looking up that barcode</Busy> : null}{err ? <Notice tone="error">{err}</Notice> : null}{children}
+      <FoodSearch autoFocus={start === 'search' && !children} recent={children ? [] : recent} onPick={(p) => onPick({ ...p, fresh: p.food.src === 'off' })} />
+      <button type="button" className="linkbtn" onClick={() => { setDraft(null); setView('form'); }}>Create a food by hand</button></>}</Sheet>;
+}
+
 const EXTRA = [
   ['1 tsp oil', { name: 'Cooking oil', serving: { label: 'tsp', g: 4.5 }, n: { kcal: 40, p: 0, c: 0, f: 4.5, satf: 0.5, na: 0 } }],
   ['1 tbsp butter', { name: 'Butter', serving: { label: 'tbsp', g: 14 }, n: { kcal: 102, p: 0.1, c: 0, f: 11.5, satf: 7.3, na: 91 } }],
@@ -71,9 +99,8 @@ function Review({ result, meal: m0, onClose, onDone, back }) {
     toast(`Added to ${mealLabel(meal).toLowerCase()}`); onDone();
   }
   if (edit) return <FoodForm start={edit.food} onClose={() => setEdit(null)} onSave={(f) => { store.put('foods', f.id, f); upd(edit.key, { food: f, qty: edit.qty, unit: 's', keep: false }); setEdit(null); }} />;
-  if (pick) return <Sheet full title="Choose the right food" back={() => setPick(null)} onClose={onClose}>
-    {pick.alts?.length > 1 ? <><h3>Closest matches</h3>{pick.alts.map((a, i) => <FoodRow key={i} food={{ ...a.food, n: itemNutrients(a) }} sub={`${SOURCE[a.food.src]}${a.food.brand ? `, ${a.food.brand}` : ''}, ${describeAmount(a)}`} onClick={() => { upd(pick.key, { ...a, keep: a.food.src === 'off', question: '' }); setPick(null); }} />)}</> : null}
-    <FoodSearch onPick={(p) => { upd(pick.key, { ...p, keep: p.food.src === 'off', question: '' }); setPick(null); }} /></Sheet>;
+  if (pick) return <FoodPicker title="Choose the right food" onClose={() => setPick(null)} onPick={({ fresh, ...p }) => { upd(pick.key, { ...p, keep: fresh, question: '' }); setPick(null); }}>
+    {pick.alts?.length > 1 ? <><h3>Closest matches</h3>{pick.alts.map((a, i) => <FoodRow key={i} food={{ ...a.food, n: itemNutrients(a) }} sub={`${SOURCE[a.food.src]}${a.food.brand ? `, ${a.food.brand}` : ''}, ${describeAmount(a)}`} onClick={() => { upd(pick.key, { ...a, keep: a.food.src === 'off', question: '' }); setPick(null); }} />)}</> : null}</FoodPicker>;
   return (
     <Sheet full title="Check and add" onClose={onClose} back={back} footer={<button className="btn btn--primary grow" disabled={!foods.length && !items.some((x) => x.suppId)} onClick={add}>Add {fmt('kcal', total.kcal ?? 0, false)} calories</button>}>
       {result.heard ? <p className="heard">{result.from === 'photo' ? result.heard : `“${result.heard}”`}</p> : null}
@@ -111,27 +138,17 @@ export default function Log({ start = {}, onClose }) {
   const { st, store, date, toast } = useApp();
   const [meal, setMeal] = useState(start.meal); const [view, setView] = useState(start.view || 'home'); const [item, setItem] = useState(null); const [result, setResult] = useState(null); const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(''); const [err, setErr] = useState(''); const [photos, setPhotos] = useState([]); const [note, setNote] = useState('');
-  const recent = useMemo(() => {
-    const seen = new Set(); const out = [];
-    for (const d of Object.keys(st.days).sort().reverse()) for (const e of Object.values(st.days[d].entries || {}).sort((a, b) => (b.at || 0) - (a.at || 0))) { const k = `${e.food.name}|${e.food.brand}`; if (!seen.has(k)) { seen.add(k); out.push(e); } if (out.length >= 12) return out; }
-    if (!out.length) st.foods.slice(0, 5).forEach((f) => out.push({ food: f, qty: 1, unit: 's' }));
-    return out;
-  }, [st.days, st.foods]);
+  const recent = useRecent();
   const home = () => { setView('home'); setErr(''); setItem(null); };
   async function run(input, label) { setErr(''); setBusy(label); try { setResult(await readFood(input, { foods: st.foods, supps: st.supps })); setView('review'); } catch (e) { setErr(errorText(e)); setView((v) => (v === 'voice' ? 'home' : v)); } finally { setBusy(''); } }
   function save(x, text) { store.setDay(date, { entries: { [newId()]: { food: x.food, qty: x.qty, unit: x.unit, meal: x.meal || meal, at: Date.now() } } }); toast(text || `Added to ${mealLabel(x.meal || meal).toLowerCase()}`); onClose(); }
   function addMeal(m) { store.setDay(date, { entries: Object.fromEntries(m.items.map((i) => [newId(), { food: i.food, qty: i.qty, unit: i.unit, meal, at: Date.now() }])) }); toast(`${m.name} added to ${mealLabel(meal).toLowerCase()}`); onClose(); }
   async function code(c) {
-    const digits = c.replace(/\D/g, ''); const own = st.foods.find((f) => f.barcode && f.barcode.replace(/^0+/, '') === digits.replace(/^0+/, ''));
-    if (own) { setItem({ food: own, qty: 1, unit: 's' }); setView('portion'); return; }
     setView('home'); setBusy('Looking up that barcode'); setErr('');
-    try {
-      const r = await lookupBarcode(digits);
-      if (r?.food) { setItem({ food: r.food, qty: 1, unit: 's', fresh: true }); setView('portion'); } else { setDraft({ barcode: digits, name: r?.product_name || '', brand: (Array.isArray(r?.brands) ? r.brands[0] : r?.brands) || '' }); setView('form'); }
-    } catch (e) { setErr(e.friendly ? e.message : 'The barcode lookup isn’t answering. Try again, or create the food from its label.'); } finally { setBusy(''); }
+    try { const r = await findByBarcode(c, st.foods); if (r.food) { setItem({ food: r.food, qty: 1, unit: 's', fresh: r.fresh }); setView('portion'); } else { setDraft(r.draft); setView('form'); } } catch (e) { setErr(errorText(e)); } finally { setBusy(''); }
   }
   if (view === 'portion' && item) return <Portion start={item} meal={meal} onClose={onClose} back={home} onSave={(x) => { let { food } = x; if (item.fresh) { food = { ...food, id: newId(), src: 'mine' }; store.put('foods', food.id, food); } save({ ...x, food }); }} />;
-  if (view === 'form') return <FoodForm start={draft || {}} intro={draft?.barcode ? 'That product isn’t in the database yet. Add it once from the label, and next time the barcode will find it.' : null} onClose={home} onSave={(f) => { store.put('foods', f.id, f); setItem({ food: f, qty: 1, unit: 's' }); setView('portion'); }} />;
+  if (view === 'form') return <FoodForm start={draft || {}} intro={draft?.barcode ? NOT_FOUND : null} onClose={home} onSave={(f) => { store.put('foods', f.id, f); setItem({ food: f, qty: 1, unit: 's' }); setView('portion'); }} />;
   if (view === 'review' && result) return <Review result={result} meal={meal} onClose={onClose} back={home} onDone={onClose} />;
   return (
     <Sheet full title={view === 'voice' ? 'Say what you had' : view === 'scan' ? 'Scan a barcode' : view === 'photo' ? 'Photo of your meal' : 'Add food'} onClose={onClose} back={view === 'home' ? null : home}>

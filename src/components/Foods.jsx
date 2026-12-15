@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ConfirmButton, Field, Icon, Segmented, Sheet, Notice, useApp } from './ui.jsx';
 import FoodForm, { SuppForm } from './FoodForm.jsx';
-import { FoodRow, FoodSearch } from './Log.jsx';
+import { FoodPicker, FoodRow } from './Log.jsx';
 import { Amount, MacroLine } from './Portion.jsx';
 import { itemNutrients, sum } from '../lib/calc.js';
 import { NUTRIENTS, fmt } from '../lib/nutrients.js';
@@ -10,13 +10,17 @@ import { searchMine } from '../lib/foods.js';
 import { newId } from '../lib/store.js';
 
 export function MealForm({ start = {}, onClose, onSave, onDelete }) {
-  const [name, setName] = useState(start.name || ''); const [items, setItems] = useState((start.items || []).map((x) => ({ ...x, key: newId() }))); const [pick, setPick] = useState(false);
+  const { store } = useApp(); const [name, setName] = useState(start.name || ''); const [items, setItems] = useState((start.items || []).map((x) => ({ ...x, key: newId() }))); const [pick, setPick] = useState('');
   const total = sum(items.map(itemNutrients));
-  if (pick) return <Sheet full title="Add to this meal" onClose={() => setPick(false)} back={() => setPick(false)}><FoodSearch autoFocus onPick={(p) => { setItems([...items, { ...p, key: newId() }]); setPick(false); }} /></Sheet>;
-  return <Sheet full title={start.id ? 'Edit meal' : 'New meal'} onClose={onClose} footer={<>{onDelete ? <ConfirmButton onConfirm={onDelete}>Delete</ConfirmButton> : null}<button className="btn btn--primary grow" disabled={!name.trim() || !items.length} onClick={() => onSave({ id: start.id || newId(), name: name.trim(), items: items.map(({ food, qty, unit }) => ({ food, qty, unit: unit || 's' })) })}>Save meal</button></>}>
+  if (pick) return <FoodPicker title="Add to this meal" start={pick} known={items.filter((x) => x.fresh).map((x) => x.food)} onClose={() => setPick('')} onPick={(p) => { setItems([...items, { ...p, food: p.fresh && !p.food.id ? { ...p.food, id: newId(), src: 'mine' } : p.food, key: newId() }]); setPick(''); }} />;
+  function save() {
+    items.filter((x) => x.fresh).forEach((x) => store.put('foods', x.food.id, x.food)); // scanned and packaged foods are kept for next time
+    onSave({ id: start.id || newId(), name: name.trim(), items: items.map(({ food, qty, unit }) => ({ food, qty, unit: unit || 's' })) });
+  }
+  return <Sheet full title={start.id ? 'Edit meal' : 'New meal'} onClose={onClose} footer={<>{onDelete ? <ConfirmButton onConfirm={onDelete}>Delete</ConfirmButton> : null}<button className="btn btn--primary grow" disabled={!name.trim() || !items.length} onClick={save}>Save meal</button></>}>
     <Field label="Meal name"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Post-workout shake" /></Field>
     {items.map((x) => <div className="review" key={x.key}><div className="review__top"><b>{x.food.name}</b><button className="iconbtn" aria-label={`Remove ${x.food.name}`} onClick={() => setItems(items.filter((y) => y !== x))}><Icon name="x" size={18} /></button></div><Amount item={x} onChange={(v) => setItems(items.map((y) => (y.key === x.key ? { ...y, ...v } : y)))} /><MacroLine n={itemNutrients(x)} /></div>)}
-    <button type="button" className="btn wide" onClick={() => setPick(true)}><Icon name="plus" size={20} /> Add a food</button>
+    <h3>Add a food</h3><div className="methods methods--two"><button type="button" onClick={() => setPick('search')}><Icon name="search" size={26} />Search</button><button type="button" onClick={() => setPick('scan')}><Icon name="barcode" size={26} />Barcode</button></div>
     {items.length ? <p className="totalline">Whole meal: <MacroLine n={total} /></p> : <p className="muted">Build it once, then add the whole thing with one tap.</p>}</Sheet>;
 }
 
