@@ -3,7 +3,7 @@ import { Field, Icon, Notice, Num, Sheet, useApp } from './ui.jsx';
 import Portion from './Portion.jsx';
 import { addDays, dayKey, dayTotals, describeAmount, itemNutrients, keyToDate, overLimits, sum, weighInDue, weeklyChange } from '../lib/calc.js';
 import { GROUPS, NUTRIENTS, VISIBLE_KEYS, fmt } from '../lib/nutrients.js';
-import { MEALS, afternoonCheck, dayFacts, mealForHour } from '../lib/coach.js';
+import { MEALS, afternoonCheck, factsFor, mealForHour } from '../lib/coach.js';
 import { newId } from '../lib/store.js';
 import { hm, phoneDay } from '../lib/samsung.js';
 import { describeMoves, clock } from './Samsung.jsx';
@@ -36,7 +36,7 @@ export default function Today() {
   const today = dayKey(); const isToday = date === today; const day = st.days[date]; const t = dayTotals(day); const hour = new Date().getHours();
   const byMeal = Object.fromEntries(MEALS.map(([m]) => [m, Object.entries(day?.entries || {}).filter(([, e]) => e.meal === m).sort((a, b) => a[1].at - b[1].at)]));
   const due = isToday && weighInDue(st.weights, today, st.profile.weighDays);
-  const facts = () => dayFacts({ day, days: st.days, today: date, targets, profile: st.profile, foods: st.foods, supps: st.supps, weights: st.weights, workouts: st.workouts, phone: st.phone });
+  const facts = () => factsFor(st, date, targets);
   const over = overLimits(t, targets.meta.limits);
   const lifts = st.workouts.filter((w) => w.date === date);
   const ph = phoneDay(st.phone.find((r) => r.date === date), st.workouts); const steps = ph?.steps ?? day?.activity?.steps;

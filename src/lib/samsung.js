@@ -62,14 +62,18 @@ export function phoneDay(rec, workouts = []) {
   return { date: rec.date, steps: rec.steps ?? (raw.length ? sumOf('s') || sumOf('o') : null), moves, skipped: all.filter(dupe), cardio: moves.filter((x) => !x.lifting && !x.gentle).reduce((a, x) => a + x.min, 0), sleep: sleeps.length ? { min: sleeps.reduce((a, s) => a + s.min, 0), deep: sleeps.reduce((a, s) => a + s.deep, 0), rem: sleeps.reduce((a, s) => a + s.rem, 0), start: night.start, end: night.end, naps: sleeps.length - 1 } : null };
 }
 
-/** Samsung sessions of 20+ minutes count as active days; Hevy days are already there. */
-export function activeDays(phone, workouts) {
-  return phone.flatMap((r) => phoneDay(r, workouts).moves.filter((x) => x.min >= 20 && !x.gentle).slice(0, 1).map((x) => ({ date: r.date, title: x.name, minutes: x.min, sets: 0, volume: 0, exercises: [], at: x.start })));
+/** Sessions of 20+ minutes count as active days, from Samsung or typed in; Hevy days are already there. */
+export function activeDays(phone, workouts, days = {}) {
+  const seen = phone.flatMap((r) => phoneDay(r, workouts).moves.filter((x) => x.min >= 20 && !x.gentle).slice(0, 1).map((x) => ({ date: r.date, title: x.name, minutes: x.min, sets: 0, volume: 0, exercises: [], at: x.start })));
+  const have = new Set(seen.map((x) => x.date)); const typed = Object.entries(days).filter(([d, v]) => v.activity?.minutes >= 20 && !have.has(d)).map(([date, v]) => ({ date, title: v.activity.note || 'Cardio', minutes: v.activity.minutes, sets: 0, volume: 0, exercises: [], at: 0 }));
+  return [...seen, ...typed];
 }
-export function bodyFacts(phone, workouts, today) {
-  const at = (d) => phoneDay(phone.find((r) => r.date === d), workouts); const t = at(today); const week = Array.from({ length: 7 }, (_, i) => at(addDays(today, -1 - i))).filter(Boolean);
+/** Steps, cardio and sleep for the coach. Typed-in steps fill in when the phone has none; typed-in cardio is added. */
+export function bodyFacts(phone, workouts, today, days = {}) {
+  const at = (d) => { const p = phoneDay(phone.find((r) => r.date === d), workouts); const a = days[d]?.activity; if (!p && !a) return null; return { steps: p?.steps || a?.steps || null, sleep: p?.sleep || null, cardio: [...(p?.moves || []).filter((x) => !x.lifting).map((x) => `${x.name}, ${x.min} min${x.m ? `, ${(x.m / 1000).toFixed(1)} km` : ''}`), ...(a?.minutes ? [`${a.note || 'Cardio'}, ${a.minutes} min`] : [])] }; };
+  const t = at(today); const week = Array.from({ length: 7 }, (_, i) => at(addDays(today, -1 - i))).filter(Boolean);
   const avg = (f) => { const v = week.map(f).filter((x) => x > 0); return v.length >= 3 ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
-  return { steps: t?.steps ?? null, avgSteps: avg((d) => d.steps), cardio: (t?.moves || []).filter((x) => !x.lifting).map((x) => `${x.name}, ${x.min} min`), sleepMin: t?.sleep?.min ?? null, avgSleepMin: avg((d) => d.sleep?.min) };
+  return { steps: t?.steps ?? null, avgSteps: avg((d) => d.steps), cardio: t?.cardio || [], sleepMin: t?.sleep?.min ?? null, avgSleepMin: avg((d) => d.sleep?.min), deepMin: t?.sleep?.deep || null, remMin: t?.sleep?.rem || null, avgDeepMin: avg((d) => d.sleep?.deep), avgRemMin: avg((d) => d.sleep?.rem) };
 }
 export const hm = (min) => `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
 

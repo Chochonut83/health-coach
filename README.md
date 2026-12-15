@@ -18,7 +18,7 @@ This repository holds code only. Everything personal (food, weight, workouts, pr
 - **Food data**: your foods first, then USDA Standard Reference (bundled, works offline), then Open Food Facts for packaged foods. AI estimates are used only when nothing matches, and are labelled.
 - **Counting by the piece**: "1 large banana" uses USDA's measured weights. Where USDA gives one size only, small and large are 0.75 and 1.3 times it. A few common items use typical weights, listed in `scripts/build_foods.py`. You can also set your own weight for one.
 - **Vitamins**: nutrients missing from a label count as unknown, never zero.
-- **Coaching**: the numbers come from `src/lib/coach.js`. AI only rewords them, and a rewrite that adds new figures is thrown away.
+- **Coaching**: the rules are in `src/lib/coach.js`, and patterns that link food, sleep, steps, training, weight and assessments are in `src/lib/links.js`. A pattern needs at least four days on each side and a gap bigger than normal swings. AI rewords the advice, may add one idea, and a rewrite with new figures is thrown away. Medicines are never sent.
 - **Hevy**: automatic with a Hevy Pro API key, or from Hevy's workout export or a screenshot.
 
 ## Setup notes

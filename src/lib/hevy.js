@@ -27,7 +27,7 @@ export function parseTime(s) {
   const d = new Date(v); return v && !Number.isNaN(d.getTime()) ? d : null;
 }
 const num = (v) => { const n = Number(String(v ?? '').replace(',', '.')); return v === '' || v == null || Number.isNaN(n) ? null : n; };
-const e1rm = (kg, reps) => (kg && reps ? (reps === 1 ? kg : kg * (1 + Math.min(reps, 15) / 30)) : 0);
+export const e1rm = (kg, reps) => (kg && reps ? (reps === 1 ? kg : kg * (1 + Math.min(reps, 15) / 30)) : 0);
 
 /** raw: { title, start: Date, end: Date, exercises: [{ name, sets: [{ type, kg, reps, sec, meters }] }] } */
 export function summarise(raw) {

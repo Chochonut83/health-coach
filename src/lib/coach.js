@@ -1,9 +1,10 @@
 // The coach's reasoning. Everything here is plain arithmetic on logged numbers;
 // the AI only rewrites the result in a friendlier way and can never change the figures.
 import { NUTRIENTS, fmt } from './nutrients.js';
-import { addDays, dayTotals, itemNutrients, overLimits, round, weeklyChange, weighInDue } from './calc.js';
-import { training } from './hevy.js';
+import { addDays, dayTotals, describeAmount, itemNutrients, overLimits, round, weeklyChange, weighInDue } from './calc.js';
+import { liftProgress, training } from './hevy.js';
 import { activeDays, bodyFacts, hm } from './samsung.js';
+import { biggest, dayLog, findLinks, foodsToday, liftsToday, weightFacts } from './links.js';
 
 export const MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
 export const mealLabel = (m) => MEALS.find(([k]) => k === m)?.[1] || m;
@@ -82,15 +83,19 @@ export function patterns(days, today, targets) {
   return out;
 }
 
-/** Everything the coach knows about the day, as plain facts. */
-export function dayFacts({ day, days, today, targets, profile, foods, supps, weights, workouts = [], phone = [] }) {
+/** dayFacts for a date, straight from the app's data. */
+export const factsFor = (st, date, targets) => dayFacts({ day: st.days[date], days: st.days, today: date, targets, profile: st.profile, foods: st.foods, supps: st.supps, weights: st.weights, workouts: st.workouts, phone: st.phone, assessments: st.assessments });
+
+/** Everything the coach knows about the day, as plain facts. Medicines are never included. */
+export function dayFacts({ day, days, today, targets, profile, foods, supps, weights, workouts = [], phone = [], assessments = [] }) {
+  const log = dayLog({ days, workouts, phone, targets, today }); const scan = assessments.filter((x) => x.date && x.date <= today).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
   const t = dayTotals(day);
   const left = { kcal: Math.round(targets.kcal - (t.total.kcal || 0)) };
   for (const k of ['p', 'c', 'f']) left[k] = Math.round(targets[k] - (t.total[k] || 0));
   const pat = patterns(days, today, targets);
   const taken = new Set(Object.values(day?.supps || {}).map((s) => s.suppId));
   return {
-    goal: profile.goal || 'maintain',
+    today, goal: profile.goal || 'maintain',
     eaten: { kcal: Math.round(t.total.kcal || 0), p: Math.round(t.total.p || 0), c: Math.round(t.total.c || 0), f: Math.round(t.total.f || 0), fiber: t.total.fiber == null ? null : Math.round(t.total.fiber), na: t.total.na == null ? null : Math.round(t.total.na) },
     target: { kcal: targets.kcal, p: targets.p, c: targets.c, f: targets.f, fiber: targets.fiber, na: targets.na },
     left, floor: targets.meta.floor, count: t.count,
@@ -102,8 +107,16 @@ export function dayFacts({ day, days, today, targets, profile, foods, supps, wei
     weightPerWeekKg: weeklyChange(weights || [], today)?.perWeek ?? null,
     weighTomorrow: weighInDue(weights || [], addDays(today, 1), profile.weighDays),
     avoid: profile.avoid || '',
-    body: bodyFacts(phone, workouts, today),
-    training: { ...training(workouts, today, activeDays(phone, workouts)), ...trainingProtein(workouts, days, today, targets) },
+    body: bodyFacts(phone, workouts, today, days),
+    foods: foodsToday(day, itemNutrients, describeAmount),
+    suppsTaken: Object.values(day?.supps || {}).map((s) => s.name),
+    weight: weightFacts({ profile, targets, weights: weights || [], days, today }),
+    assessment: scan ? { date: scan.date, bodyFat: scan.bodyFat ?? null, visceralFatLevel: scan.visceral ?? null, restingHeartRate: scan.restingHr ?? null } : null,
+    lifts: liftsToday(workouts, today, profile.units),
+    strength: liftProgress(workouts, today).map((x) => `${x.name} ${x.pct >= 0 ? 'up' : 'down'} ${Math.abs(Math.round(x.pct))}% over 4 weeks`),
+    links: findLinks({ log, targets, workouts, assessments, profile, today }),
+    lastTwoWeeks: log.slice(-14).filter((d) => d.kcal || d.steps || d.sleep || d.workout || d.cardio).map((d) => ({ date: d.date, ...(d.kcal ? { kcal: d.kcal, protein: d.p } : {}), ...(d.steps ? { steps: d.steps } : {}), ...(d.sleep ? { sleep: hm(d.sleep) } : {}), ...(d.cardio ? { cardioMin: d.cardio } : {}), ...(d.workout ? { workout: d.workout } : {}) })),
+    training: { ...training(workouts, today, activeDays(phone, workouts, days)), ...trainingProtein(workouts, days, today, targets) },
   };
 }
 
@@ -116,6 +129,9 @@ export function trainingProtein(workouts, days, today, targets) {
 const n0 = (v) => Math.abs(Math.round(v)).toLocaleString('en-CA');
 const join = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 
+/** Different patterns on different evenings when there are more than fit. */
+const rotate = (a, date) => { if (a.length < 3) return a; const i = (Math.floor(Date.parse(date) / 86400000) * 2) % a.length; return [...a.slice(i), ...a.slice(0, i)]; };
+
 /** Evening message: what to do tonight, what to change tomorrow. */
 export function eveningAdvice(f) {
   const tonight = []; const tomorrow = []; let headline; let mood = 'good';
@@ -124,7 +140,7 @@ export function eveningAdvice(f) {
   const ideaP = round(f.ideas.reduce((a, x) => a + x.p, 0)); const ideaK = round(f.ideas.reduce((a, x) => a + x.kcal, 0));
 
   if (!f.count) {
-    return { headline: 'Nothing is logged today', mood: 'note', tonight: ['Add what you remember, even roughly. A partial log still helps tomorrow’s advice.'], tomorrow: ['Log each meal as you eat it. Speaking it takes a few seconds.'], why: '' };
+    return { headline: 'Nothing is logged today', mood: 'note', noticed: [], tonight: ['Add what you remember, even roughly. A partial log still helps tomorrow’s advice.'], tomorrow: ['Log each meal as you eat it. Speaking it takes a few seconds.'], why: '' };
   }
   if (f.left.kcal > 0.3 * f.target.kcal || f.eaten.kcal < 0.8 * f.floor) {
     mood = 'care';
@@ -134,7 +150,8 @@ export function eveningAdvice(f) {
   } else if (f.left.kcal < -0.1 * f.target.kcal) {
     mood = 'note';
     headline = `You went ${n0(f.left.kcal)} calories over today`;
-    tonight.push('You’re done eating for today. One day like this barely moves your weekly average.');
+    const big = biggest(f.foods, 'kcal', f.eaten.kcal, 0.3);
+    tonight.push(`You’re done eating for today. One day like this barely moves your weekly average.${big ? ` The biggest single item was ${big.name}, at ${n0(big.v)} calories.` : ''}`);
     tomorrow.push('Go straight back to your normal target. Don’t skip meals to make up for it.');
   } else if (pShort && f.left.kcal >= 80 && ideaText.length) {
     mood = 'note';
@@ -153,25 +170,28 @@ export function eveningAdvice(f) {
   const tr = f.training;
   if (tr?.today) {
     const what = `${tr.today.title}${tr.today.minutes ? `, ${tr.today.minutes} minutes` : ''}`;
+    const best = (f.lifts || []).filter((x) => x.best).map((x) => x.name);
+    if (best.length) tonight.push(`Best set in about 4 months on ${join(best.slice(0, 2))}. Nice work.`);
     tonight.push(pShort ? `You trained today (${what}), so closing the protein gap matters more than usual.` : `You trained today (${what}) and got the protein to recover from it.`);
   }
   const b = f.body || {};
-  if (b.sleepMin && b.sleepMin < 390) tonight.push(`You slept ${hm(b.sleepMin)} last night. Short sleep makes you hungrier the next day, so aim to be in bed earlier tonight.`);
+  if (!tr?.today && b.cardio?.length) tonight.push(`You got cardio in today (${b.cardio[0]}). Your calorie target already allows for it, so there’s no need to eat more or less.`);
+  if (b.sleepMin && b.sleepMin < 390) tonight.push(`You slept ${hm(b.sleepMin)} last night. Short sleep makes many people hungrier the next day, so aim to be in bed earlier tonight.`);
   if (f.missedSupps.length) tonight.push(`Not ticked off yet: ${join(f.missedSupps)}. Check the label for timing, and don’t double up tomorrow if you miss it.`);
   for (const o of f.over) tomorrow.push(`${o.label} went over the safe daily limit: ${o.text}. Check your supplement doses, and ask a pharmacist if this is regular.`);
 
-  const pt = f.pattern;
+  const pt = f.pattern; const salty = biggest(f.foods, 'na', f.eaten.na, 0.3);
   if (b.steps != null && b.avgSteps && b.steps < 0.6 * b.avgSteps) tomorrow.push(`You took ${n0(b.steps)} steps today, against your usual ${n0(b.avgSteps)}. A 20 minute walk after a meal is an easy way back.`);
   if (b.avgSleepMin && b.avgSleepMin < 390 && !(b.sleepMin < 390)) tomorrow.push(`You’ve averaged ${hm(b.avgSleepMin)} of sleep this week. Most adults need at least 7 hours.`);
   if (tr?.loggedTrainingDays >= 3 && tr.shortTrainingDays >= tr.loggedTrainingDays / 2) tomorrow.push(`Protein was short on ${tr.shortTrainingDays} of your last ${tr.loggedTrainingDays} training days. Plan a high-protein meal or shake after your next workout.`);
   if (pt.lowProteinMeal) tomorrow.push(`Add protein at ${pt.lowProteinMeal.meal}. It has averaged only ${pt.lowProteinMeal.avg} g, and you were short on ${pt.proteinShortDays} of your last ${pt.loggedDays} logged days.`);
   if (f.fiberKnown && f.eaten.fiber != null && f.eaten.fiber < 0.6 * f.target.fiber) tomorrow.push(`Fibre was ${f.eaten.fiber} g of ${f.target.fiber} g. Add ${SOURCES.fiber}.`);
-  if (f.sodiumKnown && f.eaten.na > f.target.na) tomorrow.push(`Sodium was ${n0(f.eaten.na)} mg, above the ${n0(f.target.na)} mg limit. Packaged and restaurant foods are usually why.`);
+  if (f.sodiumKnown && f.eaten.na > f.target.na) tomorrow.push(`Sodium was ${n0(f.eaten.na)} mg, above the ${n0(f.target.na)} mg limit. ${salty ? `${salty.name} gave you ${n0(salty.v)} mg of it.` : 'Packaged and restaurant foods are usually why.'}`);
   if (pt.lowMicros?.length) { const m = pt.lowMicros[0]; tomorrow.push(`${NUTRIENTS[m.key].label} has averaged ${m.pct}% of your target this week. Try ${SOURCES[m.key] || 'a wider mix of foods'}.`); }
   if (f.weighTomorrow) tomorrow.push('Weigh in when you get up, before eating or drinking.');
   if (!tomorrow.length) tomorrow.push('Repeat what worked today. Saving one of today’s meals makes it a single tap next time.');
 
-  return { headline, mood, tonight: tonight.slice(0, 4), tomorrow: tomorrow.slice(0, 3), why: '' };
+  return { headline, mood, tonight: tonight.slice(0, 5), tomorrow: tomorrow.slice(0, 4), noticed: rotate(f.links || [], f.today).slice(0, 2).map((x) => x.text), why: '' };
 }
 
 /** Short mid-afternoon note while there is still time to adjust. */

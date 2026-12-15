@@ -6,7 +6,8 @@ import { scoreUsda, usdaToFood, normal, offToFood, searchMine, STARTER_FOODS, pi
 import { readHevyFile, parseTime, fromApi, training, activityFromWorkouts, liftProgress } from '../src/lib/hevy.js';
 import { fromLines } from '../src/lib/assessment.js';
 import { mergeMessages, phoneDay, activeDays, bodyFacts, hm, syncSettings, newKey } from '../src/lib/samsung.js';
-import { place, sameCooking } from '../src/lib/ai.js';
+import { compare, dayLog, findLinks, liftsToday, biggest } from '../src/lib/links.js';
+import { addsFigures, place, sameCooking } from '../src/lib/ai.js';
 import { hedge } from '../src/lib/hedge.js';
 import { toUnit, microTargets } from '../src/lib/nutrients.js';
 
@@ -215,4 +216,32 @@ describe('samsung health', () => {
     expect(a.tonight.join(' ')).toMatch(/slept 5 h 30 min/); expect(a.tomorrow.join(' ')).toMatch(/2,000 steps today, against your usual 9,000/); expect(f.target.kcal).toBe(targets.kcal);
   });
   it('settings file matches what the sync app imports', () => { const k = newKey(); expect(k).toMatch(/^[0-9a-f]{48}$/); const s = JSON.parse(syncSettings(`https://x/inbox/${k}.json`)); expect(s.webhookConfigs[0].url).toContain(k); expect(s.enabledDataTypes).toEqual(['STEPS', 'SLEEP', 'EXERCISE']); expect(s.syncIntervalMinutes).toBe(180); });
+});
+
+describe('linking food, sleep, training and weight', () => {
+  const today = '2026-12-15'; const targets = computeTargets({ ...man, goal: 'lose' }, { weightKg: 85 }); const back = (n) => addDays(today, -n);
+  const eat = (kcal, p = 150, extra = {}) => ({ entries: { a: { food: { name: 'Plate', serving: { label: 'plate' }, n: { kcal, p, c: 100, f: 50 } }, qty: 1, unit: 's', meal: 'lunch', at: 1 } }, ...extra });
+  const night = (date, min, steps) => ({ date, steps: steps ?? null, raw: {}, moves: {}, sleep: { x: { start: 0, end: min * 60000, min, deep: 60, rem: 80, src: 's' } } }); const wob = (i) => ((i * 37) % 90) - 45;
+  const run = (o) => findLinks({ log: dayLog({ days: {}, workouts: [], phone: [], targets, today, ...o }), targets, workouts: o.workouts || [], assessments: o.assessments || [], profile: { goal: 'lose', ...o.profile }, today });
+  const wk = (n, kg, vol = 5000, title = 'Push') => ({ id: `w${n}`, date: back(n), at: Date.parse(back(n)), title, minutes: 50, sets: 6, volume: vol, exercises: [{ name: 'Bench Press', sets: 3, kg, reps: 8 }, { name: 'Row', sets: 3, kg, reps: 8 }] });
+  it('finds eating more after short nights, and stays quiet when it is just noise', () => {
+    const days = {}; const phone = []; const flat = {}; for (let i = 1; i <= 20; i += 1) { const short = i % 3 === 0; days[back(i)] = eat((short ? 2650 : 2200) + wob(i)); flat[back(i)] = eat(2300 + wob(i) * 6); phone.push(night(back(i), short ? 330 : 450)); }
+    const l = run({ days, phone }); expect(l.map((x) => x.id)).toContain('sleep-food'); expect(l.find((x) => x.id === 'sleep-food').text).toMatch(/about 2,6\d\d calories, against 2,2\d\d/);
+    expect(run({ days: flat, phone }).map((x) => x.id)).not.toContain('sleep-food'); expect(run({ days: Object.fromEntries(Object.entries(days).slice(0, 8)), phone }).map((x) => x.id)).not.toContain('sleep-food');
+  });
+  it('ignores today, which isn’t finished', () => { const days = {}; for (let i = 0; i <= 12; i += 1) days[back(i)] = eat(2200 + wob(i)); days[today] = eat(9000); expect(run({ days }).length).toBe(0); });
+  it('compare needs four days on each side and a real gap', () => { expect(compare([1, 2, 3], [9, 9, 9, 9], 1)).toBeNull(); expect(compare([10, 11, 10, 11], [20, 21, 20, 21], 5).diff).toBe(-10); expect(compare([0, 100, 0, 100], [20, 120, 20, 120], 5)).toBeNull(); });
+  it('stalled lifts point at low protein; rising lifts are praised', () => {
+    const days = {}; for (let i = 1; i <= 25; i += 1) days[back(i)] = eat(2200 + wob(i), 100); const flat = [60, 50, 40, 20, 10, 3].map((n) => wk(n, 80)); const t = run({ days, workouts: flat }).find((x) => x.id === 'lifts').text; expect(t).toMatch(/Bench Press and Row haven’t moved up.*Protein has averaged 100 g/);
+    const up = [60, 50, 40, 20, 10, 3].map((n) => wk(n, n > 28 ? 80 : 86)); expect(run({ days: {}, workouts: up }).find((x) => x.id === 'lifts').text).toMatch(/strength is up about 7%/);
+  });
+  it('compares today’s lifts with last time and spots a best', () => { const l = liftsToday([wk(20, 80), wk(8, 82), wk(0, 90)], today, 'lb'); expect(l[0]).toMatchObject({ name: 'Bench Press', top: '198.4 lb for 8', last: '180.8 lb for 8', best: true }); expect(liftsToday([wk(8, 82), wk(0, 90)], today)[0].best).toBe(false); });
+  it('reads a change between assessments', () => { const t = run({ assessments: [{ date: '2026-10-20', bodyFat: 24.1, leanKg: 70 }, { date: '2026-12-01', bodyFat: 22.5, leanKg: 69 }] }).find((x) => x.id === 'scan').text; expect(t).toMatch(/24.1% to 22.5%/); expect(t).toMatch(/fell by 2.2 lb.*protect protein/); });
+  it('the coach sees typed-in activity, foods, lifts and weight, but never medicines', () => {
+    const days = { [today]: eat(targets.kcal, targets.p, { activity: { steps: 7000, minutes: 35, note: 'Bike' } }) }; const f = dayFacts({ day: days[today], days, today, targets, profile: { ...man, goal: 'lose', meds: 'warfarin' }, foods: [], supps: [], weights: [{ date: back(1), kg: 85 }], workouts: [wk(1, 80)], phone: [], assessments: [{ date: '2026-12-01', bodyFat: 22 }] });
+    expect(f.body).toMatchObject({ steps: 7000, cardio: ['Bike, 35 min'] }); expect(f.foods[0]).toMatchObject({ food: 'Plate', meal: 'lunch' }); expect(f.weight.trend).toBe('187.4 lb'); expect(f.assessment.bodyFat).toBe(22); expect(f.training.week).toBe(2); expect(f.lastTwoWeeks.pop()).toMatchObject({ steps: 7000, cardioMin: 35 });
+    expect(JSON.stringify(f)).not.toMatch(/warfarin/i); expect(eveningAdvice(f).tonight.join(' ')).toMatch(/cardio in today \(Bike, 35 min\)/); expect(f.target.kcal).toBe(targets.kcal);
+  });
+  it('names the food behind a high number', () => { const x = [{ food: 'Soup', na: 1800 }, { food: 'Bread', na: 300 }]; expect(biggest(x, 'na', 2100, 0.3)).toEqual({ name: 'Soup', v: 1800 }); expect(biggest(x, 'na', 9000, 0.3)).toBeNull(); });
+  it('throws out AI rewrites with figures the app didn’t give', () => { const g = [{ kcal: 1200, steps: 8021 }, '2,000 calories']; expect(addsFigures({ a: 'You have 2,000 calories and 8,021 steps' }, g)).toBe(false); expect(addsFigures({ a: 'Add 20 g protein' }, g)).toBe(true); expect(addsFigures({ a: 'Walk for 15 minutes' }, g)).toBe(false); });
 });
