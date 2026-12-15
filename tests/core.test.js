@@ -4,6 +4,7 @@ import { computeTargets, dayTotals, itemNutrients, weightTrend, weeklyChange, we
 import { eveningAdvice, dayFacts, proteinIdeas, medicineChecks, avoided, afternoonCheck } from '../src/lib/coach.js';
 import { scoreUsda, usdaToFood, normal, offToFood, searchMine, STARTER_FOODS } from '../src/lib/foods.js';
 import { readHevyFile, parseTime, fromApi, training, activityFromWorkouts, liftProgress } from '../src/lib/hevy.js';
+import { fromLines } from '../src/lib/assessment.js';
 import { hedge } from '../src/lib/hedge.js';
 import { toUnit, microTargets } from '../src/lib/nutrients.js';
 
@@ -155,4 +156,11 @@ describe('asking several AI models', () => {
     await expect(hedge([wait(5, 'x', true), wait(5, 'y', true)], { stagger: 1 })).rejects.toThrow(); let n = 0;
     await expect(hedge([wait(5, 'denied', true), () => { n += 1; }], { stagger: 1000, isFatal: (e) => e.message === 'denied' })).rejects.toThrow('denied'); expect(n).toBe(0);
   });
+});
+
+describe('assessment lines', () => {
+  const L = (field, value, unit = '', label = field) => ({ field, value, unit, label });
+  it('converts units itself', () => { const a = fromLines([L('weight', 180, 'lb'), L('body_fat_percent', 20, '%'), L('lean_mass', 144, 'lbs'), L('height', 71, 'in'), L('waist', 0.9, 'm')]); expect(a).toMatchObject({ weightKg: 81.65, bodyFat: 20, leanKg: 65.32, heightCm: 180.34, waistCm: 90 }); });
+  it('leaves impossible readings blank and keeps the first of duplicates', () => { const a = fromLines([L('body_fat_percent', 200, '%'), L('weight', 82, 'kg'), L('weight', 90, 'kg'), L('lean_mass', 95, 'kg'), L('resting_heart_rate', 61, 'bpm')]); expect(a).toEqual({ weightKg: 82, restingHr: 61 }); });
+  it('keeps other results as notes', () => { expect(fromLines([L('other', 48, 'kg', 'Grip strength')]).highlights).toEqual(['Grip strength 48 kg']); });
 });

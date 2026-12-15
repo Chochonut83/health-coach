@@ -47,7 +47,7 @@ export default function Hevy({ file, onClose }) {
   const take = ([f]) => run(f.type.startsWith('image/') ? 'Reading your workout' : 'Adding your workouts', async () => {
     if (f.type.startsWith('image/')) {
       const r = await readWorkout([await imagePart(f, 1800)], dayKey()); const k = r.unit === 'lb' ? LB : 1; const d = /^\d{4}-\d\d-\d\d$/.test(r.date || '') && r.date <= dayKey() && r.date >= addDays(dayKey(), -HISTORY_DAYS) ? r.date : dayKey();
-      const start = new Date(`${d}T12:00:00`); setShot(summarise({ title: r.title, start, end: r.minutes ? new Date(start.getTime() + r.minutes * 60000) : null, exercises: r.exercises.map((e) => ({ name: e.name, sets: e.sets.map((s) => ({ kg: s.weight != null ? s.weight * k : null, reps: s.reps, sec: s.seconds })) })) })); return;
+      const start = new Date(`${d}T12:00:00`); setShot(summarise({ title: r.title, start, end: r.minutes ? new Date(start.getTime() + r.minutes * 60000) : null, exercises: r.exercises.map((e) => ({ name: e.name, sets: e.sets.map((s) => ({ kg: s.weight ? s.weight * k : null, reps: s.reps || null, sec: s.seconds || null })) })) })); return;
     }
     if (f.size > 15e6) throw friendly('That file is too big to be a Hevy export.');
     const list = readHevyFile(await f.text()).filter((w) => w.date >= addDays(dayKey(), -HISTORY_DAYS) && w.date <= dayKey()); const fresh = list.filter((w) => !have.has(w.id)); if (fresh.length) store.putMany('workouts', fresh); said(fresh.length);

@@ -49,7 +49,7 @@ export function Onboarding() {
 
 export function Assessment({ onClose, onSaved }) {
   const { store, unit, toKg, fromKg, toast } = useApp(); const [a, setA] = useState({ date: dayKey() }); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [read, setRead] = useState(false); const set = (x) => setA((o) => ({ ...o, ...x }));
-  async function upload([f]) { setErr(''); setBusy(true); try { const { found, ...r } = await readAssessment(await filePart(f)); setA({ ...r, date: /^\d{4}-\d\d-\d\d$/.test(r.date || '') && r.date <= dayKey() ? r.date : dayKey() }); setRead(true); } catch (e) { setErr(errorText(e)); } finally { setBusy(false); } }
+  async function upload([f]) { setErr(''); setBusy(true); try { const r = await readAssessment(await filePart(f)); setA({ ...r, date: /^\d{4}-\d\d-\d\d$/.test(r.date || '') && r.date <= dayKey() ? r.date : dayKey() }); setRead(true); } catch (e) { setErr(errorText(e)); } finally { setBusy(false); } }
   const W = (k, l) => <Field label={l}><Num suffix={unit} value={a[k] != null ? Number(fromKg(a[k]).toFixed(1)) : null} onChange={(v) => set({ [k]: v == null ? null : toKg(v) })} /></Field>;
   const N = (k, l, s) => <Field label={l}><Num suffix={s} value={a[k] ?? null} onChange={(v) => set({ [k]: v })} /></Field>;
   const ok = ['weightKg', 'bodyFat', 'leanKg', 'muscleKg', 'waistCm', 'visceral', 'restingHr'].some((k) => a[k] > 0); const bad = a.bodyFat != null && (a.bodyFat < 3 || a.bodyFat > 65);
