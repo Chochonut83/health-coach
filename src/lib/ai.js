@@ -5,6 +5,7 @@ import { storeReady, isConfigured } from './store.js';
 import { NUTRIENTS, toUnit } from './nutrients.js';
 import { bestUsda, searchMine, searchOff } from './foods.js';
 import { friendly } from './media.js';
+import { hedge } from './hedge.js';
 
 export const aiAvailable = isConfigured || import.meta.env.MODE === 'demo';
 let good = null;
@@ -23,23 +24,21 @@ async function ask(parts, shape, system) {
     for (const [k, v] of Object.entries(s)) { const key = k.replace('?', ''); properties[key] = build(v); if (k.endsWith('?')) optionalProperties.push(key); }
     return Schema.object({ properties, optionalProperties });
   };
-  const models = good ? [good, ...aiModels.filter((m) => m !== good)] : aiModels;
-  let last;
-  for (const model of models) {
+  const text = (e) => `${e?.code || ''} ${e?.message || ''} ${e?.customErrorData?.status || ''}`;
+  const blocked = (e) => /app.?check|\b401\b|unauthenticated/i.test(text(e));
+  const call = (model) => async () => {
     try {
-      const m = getGenerativeModel(ai, { model, systemInstruction: system, generationConfig: { responseMimeType: 'application/json', responseSchema: build(shape) } }, { timeout: 25000 });
-      const r = await m.generateContent(parts);
-      good = model;
-      return JSON.parse(r.response.text());
-    } catch (e) {
-      last = e; const t = `${e.code || ''} ${e.message || ''} ${e.customErrorData?.status || ''}`;
-      console.warn('AI', model, t);
-      if (/app.?check|401|unauthenticated/i.test(t)) throw friendly('The AI couldn’t confirm this is your app (App Check). Reload and try again.');
-      if (!/404|not.?found|429|quota|503|overload|unavailable|500|400|billing|JSON|timeout|timed out|abort|fetch/i.test(t)) break;
-    }
+      const m = getGenerativeModel(ai, { model, systemInstruction: system, generationConfig: { responseMimeType: 'application/json', responseSchema: build(shape) } }, { timeout: 35000 });
+      const out = JSON.parse((await m.generateContent(parts)).response.text());
+      good = model; return out;
+    } catch (e) { console.warn('AI', model, text(e)); throw e; }
+  };
+  // Start with whichever model answered last time, then the rest, then give the two light ones a second go.
+  const order = [...new Set([good, ...aiModels].filter(Boolean))];
+  try { return await hedge([...order, ...aiModels.slice(0, 2)].map(call), { stagger: 5000, isFatal: blocked }); } catch (e) {
+    if (blocked(e)) throw friendly('The AI couldn’t confirm this is your app. Reload the page and try again.');
+    throw friendly('Google’s free AI is too busy to answer right now. Try again in a few minutes, or enter this one by hand.');
   }
-  const t = `${last?.message || ''}`;
-  throw friendly(/429|quota/i.test(t) ? 'The free AI allowance is used up for now. Try again in a minute, or search for the food instead.' : 'The AI didn’t answer. Try again, or search for the food instead.');
 }
 
 const EST = { kcal: 'num', p: 'num', c: 'num', f: 'num', 'fiber?': 'num', 'sugar?': 'num', 'satf?': 'num', 'na?': 'num' };

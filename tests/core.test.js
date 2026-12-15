@@ -4,6 +4,7 @@ import { computeTargets, dayTotals, itemNutrients, weightTrend, weeklyChange, we
 import { eveningAdvice, dayFacts, proteinIdeas, medicineChecks, avoided, afternoonCheck } from '../src/lib/coach.js';
 import { scoreUsda, usdaToFood, normal, offToFood, searchMine, STARTER_FOODS } from '../src/lib/foods.js';
 import { readHevyFile, parseTime, fromApi, training, activityFromWorkouts, liftProgress } from '../src/lib/hevy.js';
+import { hedge } from '../src/lib/hedge.js';
 import { toUnit, microTargets } from '../src/lib/nutrients.js';
 
 const yr = new Date().getFullYear();
@@ -142,5 +143,16 @@ describe('hevy', () => {
     expect(liftProgress(ws, today)[0].pct).toBeGreaterThan(0);
     const targets = computeTargets(man, { weightKg: 85 }); const f = dayFacts({ day: day(E({ name: 'm', serving: {}, n: { kcal: targets.kcal - 300, p: targets.p - 40 } }, 1)), days: {}, today, targets, profile: man, foods: [diesel], supps: [], weights: [], workouts: ws });
     expect(eveningAdvice(f).tonight.join(' ')).toMatch(/trained today \(Lift, 50 minutes\)/);
+  });
+});
+
+describe('asking several AI models', () => {
+  const wait = (ms, v, bad) => () => new Promise((ok, no) => { setTimeout(() => (bad ? no(new Error(v)) : ok(v)), ms); });
+  it('does not wait for a stuck model', async () => { const t = Date.now(); expect(await hedge([wait(3000, 'slow'), wait(10, 'fast')], { stagger: 40 })).toBe('fast'); expect(Date.now() - t).toBeLessThan(500); });
+  it('uses the first model alone when it is quick', async () => { let n = 0; await hedge([wait(5, 'a'), () => { n += 1; }], { stagger: 50 }); await wait(80)(); expect(n).toBe(0); });
+  it('moves on straight away after a failure', async () => { const t = Date.now(); expect(await hedge([wait(5, 'x', true), wait(5, 'b')], { stagger: 5000 })).toBe('b'); expect(Date.now() - t).toBeLessThan(300); });
+  it('fails only when everything has failed, and stops on a fatal error', async () => {
+    await expect(hedge([wait(5, 'x', true), wait(5, 'y', true)], { stagger: 1 })).rejects.toThrow(); let n = 0;
+    await expect(hedge([wait(5, 'denied', true), () => { n += 1; }], { stagger: 1000, isFatal: (e) => e.message === 'denied' })).rejects.toThrow('denied'); expect(n).toBe(0);
   });
 });

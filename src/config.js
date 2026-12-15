@@ -12,5 +12,6 @@ export const firebaseConfig = {
 // reCAPTCHA Enterprise site key used by Firebase App Check (also public).
 export const appCheckSiteKey = '6LfhYUguAAAAAO2Rg7I-N8M5e_XHcVTk-Wl8YmfG';
 
-// AI models to try, in order. The first one that answers is used.
-export const aiModels = ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+// AI models to ask, in order. The light ones come first because Google's free tier is often too busy to
+// answer on the larger ones. If one is slow the next is asked as well, and the first answer wins.
+export const aiModels = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'];
