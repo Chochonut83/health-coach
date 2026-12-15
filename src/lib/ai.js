@@ -56,7 +56,7 @@ const FOOD_SHAPE = {
 const FOOD_RULES = `You turn what someone ate into structured food items for a nutrition log. The person is in Canada.
 - One item per distinct food or drink. Keep recognisable packaged products whole. Split plates into components.
 - "heard": for speech, the exact transcript; for text, repeat it; for photos, one short sentence describing the meal.
-- If an item matches an entry in SAVED (same product, allowing for loose wording), set savedId to that id, otherwise "".
+- If an item matches an entry in SAVED (same product and same cooking method, allowing for loose wording; scrambled eggs are not boiled eggs), set savedId to that id, otherwise "".
 - brand: the brand if it was said or is visible, otherwise "".
 - amount + unit: use the person's own units ("2" "scoop"). For photos estimate a natural unit. grams = total edible weight of the whole amount.
 - For things people count (fruit, vegetables, eggs, slices, pieces) use the count: amount 1, unit "banana". size: the size they said or that you can see, "medium" if it is a whole fruit or vegetable and no size was given, otherwise "none".
@@ -78,6 +78,9 @@ export async function readFood(input, { foods, supps }) {
   return { heard: r.heard || '', items, hidden: r.hidden || [], from: input.images ? 'photo' : 'voice' };
 }
 
+const COOKED = ['scrambled', 'fried', 'boiled', 'poached', 'raw', 'baked', 'grilled', 'mashed', 'smoked', 'breaded'];
+/** False when both names say how the food was cooked and they disagree. */
+export function sameCooking(a, b) { const w = (s) => COOKED.filter((c) => String(s).toLowerCase().includes(c)); const x = w(a); const y = w(b); return !x.length || !y.length || x.some((c) => y.includes(c)); }
 const unitWord = (u) => String(u || 'serving').toLowerCase().replace(/\.$/, '').replace(/(?<=\w{2})s$/, '');
 const GRAM = /^(g|gram|ml|millilitre|milliliter)$/;
 
@@ -86,7 +89,7 @@ async function resolve(x, foods, supps) {
   const amount = x.amount > 0 ? x.amount : 1;
   if (x.kind === 'supplement') return { kind: 'supplement', suppId: supps.find((s) => s.id === x.savedId)?.id || null, name: x.name, qty: amount, question: x.question };
   const alts = [];
-  const mine = foods.find((f) => f.id === x.savedId) || searchMine(foods, q)[0];
+  const mine = [foods.find((f) => f.id === x.savedId), searchMine(foods, q)[0]].find((f) => f && sameCooking(f.name, q));
   const est = estimateFood(x, amount);
   if (mine) alts.push(place(mine, x, amount));
   const per100 = x.grams > 0 ? (x.estimate.kcal / x.grams) * 100 : null;

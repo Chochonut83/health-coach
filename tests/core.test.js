@@ -5,7 +5,7 @@ import { eveningAdvice, dayFacts, proteinIdeas, medicineChecks, avoided, afterno
 import { scoreUsda, usdaToFood, normal, offToFood, searchMine, STARTER_FOODS, pieceFromServing } from '../src/lib/foods.js';
 import { readHevyFile, parseTime, fromApi, training, activityFromWorkouts, liftProgress } from '../src/lib/hevy.js';
 import { fromLines } from '../src/lib/assessment.js';
-import { place } from '../src/lib/ai.js';
+import { place, sameCooking } from '../src/lib/ai.js';
 import { hedge } from '../src/lib/hedge.js';
 import { toUnit, microTargets } from '../src/lib/nutrients.js';
 
@@ -165,6 +165,7 @@ describe('counting by the piece', () => {
   it('1 large banana', () => { const p = one('1 large banana'); expect(p.food.name).toMatch(/^Bananas, raw/); expect(describeAmount(p)).toBe('1 large'); expect(grams(p)).toBeCloseTo(136); expect(itemNutrients(p).kcal).toBeCloseTo(121, 0); });
   it.each([['banana', 118], ['apple', 182], ['2 small apples', 298], ['large egg', 50], ['3 eggs', 150], ['avocado', 136], ['orange', 131], ['large baked potato', 299], ['medium tomato', 123], ['carrot', 61], ['onion', 110], ['peach', 150], ['mango', 275], ['large cucumber', 301], ['pear', 178], ['zucchini', 196], ['kiwi', 69], ['large strawberries', 18], ['2 slices whole wheat bread', 64], ['red pepper', 119], ['half avocado', 68], ['clove garlic', 3], ['6 cherry tomatoes', 102], ['3 strips bacon', 35]])('%s', (q, g) => { expect(Math.round(grams(one(q)))).toBe(g); });
   it('photos keep the portion that was seen', () => { const b = get('banana'); const c = get('chicken breast'); const P = (f, grams) => place(f, { unit: 'piece', size: 'medium', grams, photo: true }, 1); expect(describeAmount(P(b, 140))).toBe('1 large'); expect(describeAmount(P(c, 80))).toBe('80 g'); expect(describeAmount(place(b, { unit: 'banana', size: 'large', grams: 120 }, 1))).toBe('1 large'); expect(describeAmount(place(b, { unit: 'g', size: 'none', grams: 50 }, 50))).toBe('50 g'); });
+  it('does not mix up cooking methods', () => { expect(sameCooking('Hard boiled egg', 'scrambled eggs')).toBe(false); expect(sameCooking('Hard boiled egg', 'egg')).toBe(true); expect(sameCooking('Grilled chicken', 'grilled chicken breast')).toBe(true); });
   it('meat and fish open cooked', () => { for (const q of ['steak', 'salmon', 'chicken breast', 'scrambled eggs']) expect(get(q).name).toMatch(/cooked/); });
   it('every common fruit and vegetable can be counted', () => { for (const q of ['apple', 'banana', 'orange', 'pear', 'peach', 'plum', 'nectarine', 'mango', 'kiwi', 'grapefruit', 'lemon', 'lime', 'strawberries', 'grapes', 'blueberries', 'raspberries', 'cherries', 'pineapple', 'watermelon', 'cantaloupe', 'avocado', 'tomato', 'potato', 'sweet potato', 'carrot', 'onion', 'cucumber', 'zucchini', 'red pepper', 'corn', 'broccoli', 'cauliflower', 'celery', 'mushroom', 'asparagus', 'eggplant', 'beets', 'radishes', 'cabbage', 'lettuce', 'brussels sprouts', 'green beans', 'garlic', 'parsnips', 'tangerine', 'apricot', 'fig', 'papaya']) expect(unitOptions(get(q)).some((u) => u.k > 0), `${q} -> ${get(q).name}`).toBe(true); });
   it('size order always makes sense', () => { for (const f of list) { const s = f.raw[3].filter((u) => u[2] === 2).map((u) => u[1]); expect(s, f.raw[1]).toEqual([...s].sort((a, b) => a - b)); } });
