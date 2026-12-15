@@ -27,7 +27,7 @@ async function ask(parts, shape, system) {
   let last;
   for (const model of models) {
     try {
-      const m = getGenerativeModel(ai, { model, systemInstruction: system, generationConfig: { responseMimeType: 'application/json', responseSchema: build(shape) } }, { timeout: 60000 });
+      const m = getGenerativeModel(ai, { model, systemInstruction: system, generationConfig: { responseMimeType: 'application/json', responseSchema: build(shape) } }, { timeout: 25000 });
       const r = await m.generateContent(parts);
       good = model;
       return JSON.parse(r.response.text());
@@ -35,7 +35,7 @@ async function ask(parts, shape, system) {
       last = e; const t = `${e.code || ''} ${e.message || ''} ${e.customErrorData?.status || ''}`;
       console.warn('AI', model, t);
       if (/app.?check|401|unauthenticated/i.test(t)) throw friendly('The AI couldn’t confirm this is your app (App Check). Reload and try again.');
-      if (!/404|not.?found|429|quota|503|overload|unavailable|500|400|billing|JSON/i.test(t)) break;
+      if (!/404|not.?found|429|quota|503|overload|unavailable|500|400|billing|JSON|timeout|timed out|abort|fetch/i.test(t)) break;
     }
   }
   const t = `${last?.message || ''}`;
@@ -170,3 +170,20 @@ export async function askCoach(question, facts, history) {
     `${VOICE}\nAnswer in at most 90 words. General food knowledge is fine, marked as approximate. For symptoms, medical conditions, medicines or signs of an eating disorder, kindly say this needs a doctor, pharmacist or dietitian and give no numbers.`);
   return r.answer;
 }
+
+/**
+ * Owner's self-test, run from the browser console with healthCoachAiTest(). Sends made-up text and a drawn
+ * sample label to each model and reports how long each takes. Nothing personal is sent or saved.
+ */
+export async function aiSelfTest({ models = aiModels, timeout = 40000, think } = {}) {
+  const { app } = await storeReady; const { getAI, getGenerativeModel, GoogleAIBackend, Schema } = await import('firebase/ai');
+  const ai = getAI(app, { backend: new GoogleAIBackend() }); const c = document.createElement('canvas'); c.width = 700; c.height = 400; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 700, 400); x.fillStyle = '#000'; x.font = '34px Arial';
+  ['SAMPLE REPORT', 'Weight: 180.0 lb', 'Body fat: 20.0 %'].forEach((t, i) => x.fillText(t, 40, 80 + i * 75));
+  const img = { inlineData: { mimeType: 'image/jpeg', data: c.toDataURL('image/jpeg').split(',')[1] } }; const schema = Schema.object({ properties: { bodyFat: Schema.number() } });
+  const run = async (model, kind) => {
+    const t = performance.now();
+    try { const g = { ...(kind === 'text' ? {} : { responseMimeType: 'application/json', responseSchema: schema }), ...(think ? { thinkingConfig: think } : {}) }; const r = await getGenerativeModel(ai, { model, generationConfig: g }, { timeout }).generateContent(kind === 'text' ? 'Reply with the word ok.' : ['Read the body fat percentage.', img]); return `${model} ${kind}: ${Math.round(performance.now() - t)} ms ${r.response.text().replace(/\s+/g, ' ').slice(0, 60)}`; } catch (e) { return `${model} ${kind}: FAILED ${Math.round(performance.now() - t)} ms ${String(e.message).slice(0, 220)}`; }
+  };
+  return Promise.all(models.flatMap((m) => [run(m, 'text'), run(m, 'image')]));
+}
+if (typeof window !== 'undefined' && isConfigured) window.healthCoachAiTest = aiSelfTest;
