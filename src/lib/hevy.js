@@ -77,9 +77,9 @@ export async function fetchHevy(key, { known = new Set(), since } = {}) {
 }
 
 // ---------------------------------------------------------------- what it means
-export function training(workouts, today) {
-  const on = workouts.filter((w) => w.date === today); const week = workouts.filter((w) => w.date > addDays(today, -7) && w.date <= today);
-  const month = workouts.filter((w) => w.date > addDays(today, -28) && w.date <= today); const first = workouts.reduce((a, w) => (w.date < a ? w.date : a), today);
+export function training(workouts, today, others = []) {
+  const on = workouts.filter((w) => w.date === today); const any = [...workouts, ...others]; const week = any.filter((w) => w.date > addDays(today, -7) && w.date <= today);
+  const month = any.filter((w) => w.date > addDays(today, -28) && w.date <= today); const first = any.reduce((a, w) => (w.date < a ? w.date : a), today);
   const days = new Set(month.map((w) => w.date)).size; const span = Math.min(28, daysBetween(first, today) + 1);
   return { today: on.length ? { title: on.map((w) => w.title).join(' and '), minutes: on.reduce((a, w) => a + (w.minutes || 0), 0) || null, sets: on.reduce((a, w) => a + w.sets, 0) } : null, week: new Set(week.map((w) => w.date)).size, perWeek: span >= 21 ? days / (span / 7) : null };
 }

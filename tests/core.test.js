@@ -5,6 +5,7 @@ import { eveningAdvice, dayFacts, proteinIdeas, medicineChecks, avoided, afterno
 import { scoreUsda, usdaToFood, normal, offToFood, searchMine, STARTER_FOODS, pieceFromServing } from '../src/lib/foods.js';
 import { readHevyFile, parseTime, fromApi, training, activityFromWorkouts, liftProgress } from '../src/lib/hevy.js';
 import { fromLines } from '../src/lib/assessment.js';
+import { mergeMessages, phoneDay, activeDays, bodyFacts, hm, syncSettings, newKey } from '../src/lib/samsung.js';
 import { place, sameCooking } from '../src/lib/ai.js';
 import { hedge } from '../src/lib/hedge.js';
 import { toUnit, microTargets } from '../src/lib/nutrients.js';
@@ -180,4 +181,38 @@ describe('assessment lines', () => {
   it('converts units itself', () => { const a = fromLines([L('weight', 180, 'lb'), L('body_fat_percent', 20, '%'), L('lean_mass', 144, 'lbs'), L('height', 71, 'in'), L('waist', 0.9, 'm')]); expect(a).toMatchObject({ weightKg: 81.65, bodyFat: 20, leanKg: 65.32, heightCm: 180.34, waistCm: 90 }); });
   it('leaves impossible readings blank and keeps the first of duplicates', () => { const a = fromLines([L('body_fat_percent', 200, '%'), L('weight', 82, 'kg'), L('weight', 90, 'kg'), L('lean_mass', 95, 'kg'), L('resting_heart_rate', 61, 'bpm')]); expect(a).toEqual({ weightKg: 82, restingHr: 61 }); });
   it('keeps other results as notes', () => { expect(fromLines([L('other', 48, 'kg', 'Grip strength')]).highlights).toEqual(['Grip strength 48 kg']); });
+});
+
+describe('samsung health', () => {
+  const T = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime(); const iso = (d, h, m) => new Date(T(d, h, m)).toISOString(); const S = (id) => ({ id, data_origin: 'com.sec.android.app.shealth' });
+  const ex = (id, type, d, h, m, mins, o) => ({ type: String(type), start_time: iso(d, h, m), end_time: new Date(T(d, h, m) + mins * 60000).toISOString(), duration_seconds: mins * 60, metadata: { id, data_origin: o || 'com.sec.android.app.shealth' } });
+  const env = { timestamp: iso(15, 12), app_version: '1.9.39' }; const merge = (...m) => mergeMessages([], m.map((x) => ({ ...env, ...x }))).changed; const of = (days, d) => days.find((x) => x.date === d);
+  const hevy = [{ date: '2026-12-15', at: T(15, 17, 5), minutes: 52, title: 'Push Day', sets: 8, exercises: [] }];
+  it('daily step totals replace each other, never add up', () => { const d = merge({ steps: [{ count: 4000, start_time: iso(15, 0), end_time: iso(15, 12) }] }, { steps: [{ count: 9120, start_time: iso(15, 0), end_time: iso(15, 21) }] }); expect(phoneDay(of(d, '2026-12-15')).steps).toBe(9120); });
+  it('raw steps from two apps are not added together', () => { const d = merge({ steps: [{ count: 3000, start_time: iso(15, 9), end_time: iso(15, 10), metadata: S('a') }, { count: 2900, start_time: iso(15, 9), end_time: iso(15, 10), metadata: { id: 'b', data_origin: 'com.google.android.apps.fitness' } }] }); expect(phoneDay(of(d, '2026-12-15')).steps).toBe(3000); });
+  it('never doubles a lifting session', () => {
+    const d = of(merge({ exercise: [ex('lift', 70, 15, 17, 3, 55), ex('copy', 70, 15, 17, 5, 52, 'com.hevy'), ex('odd', 0, 15, 17, 10, 40), ex('run', 56, 15, 7, 0, 30), ex('walk', 79, 15, 12, 30, 25)] }), '2026-12-15');
+    const v = phoneDay(d, hevy); expect(v.moves.map((x) => x.name)).toEqual(['Run', 'Walk']); expect(v.skipped).toHaveLength(1); expect(v.cardio).toBe(55); expect(Object.keys(d.moves)).not.toContain('copy');
+    const before = phoneDay(d, []); expect(before.moves.map((x) => x.name)).toEqual(['Run', 'Walk', 'Weight training']); // shown until Hevy arrives, then gone
+  });
+  it('drops lifting on a Hevy day even when the clock times disagree', () => { const d = of(merge({ exercise: [ex('x', 81, 15, 9, 0, 45)] }), '2026-12-15'); expect(phoneDay(d, hevy).moves).toHaveLength(0); });
+  it('keeps real cardio done after lifting', () => { const d = of(merge({ exercise: [ex('t', 57, 15, 18, 0, 20)] }), '2026-12-15'); expect(phoneDay(d, hevy).moves.map((x) => x.name)).toEqual(['Treadmill run']); });
+  it('the same walk from two apps counts once', () => { const d = of(merge({ exercise: [ex('a', 79, 15, 12, 0, 30), ex('b', 79, 15, 12, 1, 29, 'com.google.android.apps.fitness')] }), '2026-12-15'); expect(phoneDay(d).moves).toHaveLength(1); });
+  it('sleep belongs to the morning you wake up, without time awake', () => {
+    const st = (stage, min) => ({ stage: String(stage), duration_seconds: min * 60 }); const d = merge({ sleep: [{ session_end_time: iso(15, 6, 30), duration_seconds: 7.5 * 3600, stages: [st(1, 30), st(5, 80), st(6, 95), st(4, 245)], metadata: S('n') }] });
+    const v = phoneDay(of(d, '2026-12-15')).sleep; expect(v).toMatchObject({ min: 420, deep: 80, rem: 95, naps: 0 }); expect(hm(v.min)).toBe('7 h');
+  });
+  it('resends, edits, deletions, tests and junk are safe', () => {
+    const a = ex('r', 56, 15, 7, 0, 30); const d1 = merge({ exercise: [a] }, { exercise: [a] }, { exercise: [ex('r', 56, 15, 7, 0, 35)] }); expect(Object.values(of(d1, '2026-12-15').moves)).toHaveLength(1); expect(phoneDay(of(d1, '2026-12-15')).moves[0].min).toBe(35);
+    const d2 = mergeMessages(d1, [{ ...env, deleted: [{ type: 'exercise', id: 'r' }] }]).changed; expect(phoneDay(d2[0]).moves).toHaveLength(0);
+    const t = mergeMessages([], [{ ...env, test: true, steps: [{ count: 99999, start_time: iso(15, 0), end_time: iso(15, 1) }] }]); expect(t).toEqual({ changed: [], test: true });
+    expect(mergeMessages([], [null, 'x', { steps: 'no' }, { ...env, steps: [{ count: -5, start_time: 'bad' }], sleep: [{}], exercise: { 0: ex('o', 8, 15, 8, 0, 40) } }]).changed[0].moves.o.min).toBe(40);
+  });
+  it('feeds the coach without adding calories', () => {
+    const recs = merge(...Array.from({ length: 6 }, (_, i) => ({ steps: [{ count: 9000, start_time: iso(14 - i, 0), end_time: iso(14 - i, 23) }] })), { steps: [{ count: 2000, start_time: iso(15, 0), end_time: iso(15, 21) }], sleep: [{ session_end_time: iso(15, 6), duration_seconds: 5.5 * 3600, metadata: S('n') }], exercise: [ex('run', 56, 15, 7, 0, 30)] });
+    expect(bodyFacts(recs, [], '2026-12-15')).toMatchObject({ steps: 2000, avgSteps: 9000, sleepMin: 330, cardio: ['Run, 30 min'] }); expect(activeDays(recs, [])).toHaveLength(1);
+    const targets = computeTargets(man, { weightKg: 85 }); const f = dayFacts({ day: day(E({ name: 'm', serving: {}, n: { kcal: targets.kcal, p: targets.p } }, 1)), days: {}, today: '2026-12-15', targets, profile: man, foods: [], supps: [], weights: [], phone: recs }); const a = eveningAdvice(f);
+    expect(a.tonight.join(' ')).toMatch(/slept 5 h 30 min/); expect(a.tomorrow.join(' ')).toMatch(/2,000 steps today, against your usual 9,000/); expect(f.target.kcal).toBe(targets.kcal);
+  });
+  it('settings file matches what the sync app imports', () => { const k = newKey(); expect(k).toMatch(/^[0-9a-f]{48}$/); const s = JSON.parse(syncSettings(`https://x/inbox/${k}.json`)); expect(s.webhookConfigs[0].url).toContain(k); expect(s.enabledDataTypes).toEqual(['STEPS', 'SLEEP', 'EXERCISE']); expect(s.syncIntervalMinutes).toBe(180); });
 });

@@ -5,6 +5,8 @@ import { addDays, dayKey, dayTotals, describeAmount, itemNutrients, keyToDate, o
 import { GROUPS, NUTRIENTS, VISIBLE_KEYS, fmt } from '../lib/nutrients.js';
 import { MEALS, afternoonCheck, dayFacts, mealForHour } from '../lib/coach.js';
 import { newId } from '../lib/store.js';
+import { hm, phoneDay } from '../lib/samsung.js';
+import { describeMoves, clock } from './Samsung.jsx';
 
 const R = 92; const C = 2 * Math.PI * R;
 export function Dial({ eaten, target }) {
@@ -34,9 +36,11 @@ export default function Today() {
   const today = dayKey(); const isToday = date === today; const day = st.days[date]; const t = dayTotals(day); const hour = new Date().getHours();
   const byMeal = Object.fromEntries(MEALS.map(([m]) => [m, Object.entries(day?.entries || {}).filter(([, e]) => e.meal === m).sort((a, b) => a[1].at - b[1].at)]));
   const due = isToday && weighInDue(st.weights, today, st.profile.weighDays);
-  const facts = () => dayFacts({ day, days: st.days, today: date, targets, profile: st.profile, foods: st.foods, supps: st.supps, weights: st.weights, workouts: st.workouts });
+  const facts = () => dayFacts({ day, days: st.days, today: date, targets, profile: st.profile, foods: st.foods, supps: st.supps, weights: st.weights, workouts: st.workouts, phone: st.phone });
   const over = overLimits(t, targets.meta.limits);
   const lifts = st.workouts.filter((w) => w.date === date);
+  const ph = phoneDay(st.phone.find((r) => r.date === date), st.workouts); const steps = ph?.steps ?? day?.activity?.steps;
+  const moved = [steps && `${steps.toLocaleString('en-CA')} steps`, ...(ph ? describeMoves(ph.moves) : []), day?.activity?.minutes && `${day.activity.minutes} min cardio`, ph?.sleep && `${hm(ph.sleep.min)} sleep`].filter(Boolean);
   const daily = st.supps.filter((s) => s.daily || day?.supps?.[s.id]);
   const copyFrom = (m) => { const y = Object.values(st.days[addDays(date, -1)]?.entries || {}).filter((e) => e.meal === m); return y.length ? y : null; };
   const micro = VISIBLE_KEYS.filter((k) => ['vitamin', 'mineral'].includes(NUTRIENTS[k].group) && targets[k]);
@@ -72,7 +76,7 @@ export default function Today() {
 
         <button className="linkrow" onClick={() => open('nutrients')}><span><b>Vitamins and minerals</b><small>{t.count || t.suppCount ? `${met} of ${micro.length} targets reached so far` : 'See where today’s food gets you'}</small></span><Icon name="right" size={20} /></button>
         <button className="linkrow" onClick={() => open('hevy')}><span><b>Workouts</b><small>{lifts.length ? lifts.map((w) => `${w.title}${w.minutes ? `, ${w.minutes} min` : ''}, ${w.sets} ${w.sets === 1 ? 'set' : 'sets'}`).join('. ') : st.profile.hevy?.on ? 'Nothing from Hevy for this day' : 'Connect Hevy or upload a workout'}</small></span><Icon name="right" size={20} /></button>
-        <button className="linkrow" onClick={() => open('activity')}><span><b>Steps and cardio</b><small>{day?.activity ? [day.activity.steps && `${day.activity.steps.toLocaleString('en-CA')} steps`, day.activity.minutes && `${day.activity.minutes} min cardio`].filter(Boolean).join(', ') || 'Logged' : 'Add steps or paste from your health app'}</small></span><Icon name="right" size={20} /></button>
+        <button className="linkrow" onClick={() => open('activity')}><span><b>Steps, cardio and sleep</b><small>{moved.length ? moved.join(', ') : st.profile.samsung?.on ? 'Nothing from your phone for this day yet' : 'Connect Samsung Health, or add them yourself'}</small></span><Icon name="right" size={20} /></button>
 
         <button className="finish" onClick={() => openCoach(date)}><Icon name="moon" size={24} /><span><b>{day?.coach ? 'See your evening advice' : 'That was my last meal'}</b><small>{day?.coach ? 'Update it if you ate something since' : 'Get tonight’s advice and a plan for tomorrow'}</small></span></button>
       </div>
@@ -122,14 +126,16 @@ export function parseHealth(text) {
   return { steps: get(/steps\D{0,12}([\d.]+)/i), minutes: get(/(?:workout|exercise|minutes)\D{0,12}([\d.]+)/i), weight: w ? Number(w[1]) : null, weightUnit: w?.[2] ? (/kg/i.test(w[2]) ? 'kg' : 'lb') : null };
 }
 export function Activity({ onClose }) {
-  const { st, store, date, toast, unit } = useApp(); const a = st.days[date]?.activity || {}; const [steps, setSteps] = useState(a.steps ?? null); const [minutes, setMin] = useState(a.minutes ?? null); const [note, setNote] = useState(a.note || ''); const [w, setW] = useState(null); const [msg, setMsg] = useState('');
+  const { st, store, date, toast, unit, open } = useApp(); const a = st.days[date]?.activity || {}; const on = !!st.profile.samsung?.on; const ph = phoneDay(st.phone.find((r) => r.date === date), st.workouts); const [steps, setSteps] = useState(a.steps ?? null); const [minutes, setMin] = useState(a.minutes ?? null); const [note, setNote] = useState(a.note || ''); const [w, setW] = useState(null); const [msg, setMsg] = useState('');
   async function paste() {
     try { const r = parseHealth(await navigator.clipboard.readText()); if (r.steps == null && r.minutes == null && r.weight == null) { setMsg('Nothing readable was copied. It should look like: steps 8123, weight 186.4 lb, workout 45'); return; }
       if (r.steps != null) setSteps(Math.round(r.steps)); if (r.minutes != null) setMin(Math.round(r.minutes)); if (r.weight) setW({ v: r.weight, u: r.weightUnit || unit }); setMsg('Filled in. Check it, then save.'); } catch { setMsg('The phone blocked pasting. Type the numbers instead.'); }
   }
-  return <Sheet title={`Steps and cardio, ${dateLabel(date).toLowerCase()}`} onClose={onClose} footer={<button className="btn btn--primary grow" onClick={() => { store.setDay(date, { activity: { steps: steps || 0, minutes: minutes || 0, note } }); if (w) { const kg = w.u === 'kg' ? w.v : w.v * 0.45359237; if (kg > 30 && kg < 320) store.put('weights', date, { date, kg: Number(kg.toFixed(2)), at: Date.now() }); } toast('Activity saved'); onClose(); }}>Save activity</button>}>
-    <button className="btn wide" onClick={paste}>Paste from my phone’s health app</button>{msg ? <p className="small" role="status">{msg}</p> : null}
-    <div className="grid2"><Field label="Steps"><Num value={steps} onChange={setSteps} /></Field><Field label="Cardio"><Num value={minutes} onChange={setMin} suffix="min" /></Field></div>
+  return <Sheet title={`Steps, cardio and sleep, ${dateLabel(date).toLowerCase()}`} onClose={onClose} footer={<button className="btn btn--primary grow" onClick={() => { store.setDay(date, { activity: { steps: steps || 0, minutes: minutes || 0, note } }); if (w) { const kg = w.u === 'kg' ? w.v : w.v * 0.45359237; if (kg > 30 && kg < 320) store.put('weights', date, { date, kg: Number(kg.toFixed(2)), at: Date.now() }); } toast('Activity saved'); onClose(); }}>Save activity</button>}>
+    {ph ? <div className="phone">{ph.steps != null ? <p><b>{ph.steps.toLocaleString('en-CA')}</b> steps</p> : null}{ph.moves.map((x) => <p key={x.start}><b>{x.name}</b>, {x.min} min{x.m ? `, ${(x.m / 1000).toFixed(1)} km` : ''} <small>at {clock(x.start)}</small></p>)}{ph.sleep ? <p><b>{hm(ph.sleep.min)}</b> sleep <small>{clock(ph.sleep.start)} to {clock(ph.sleep.end)}{ph.sleep.deep ? `, ${hm(ph.sleep.deep)} deep` : ''}{ph.sleep.rem ? `, ${hm(ph.sleep.rem)} REM` : ''}</small></p> : null}{ph.skipped.length ? <small>Not counted, because Hevy already has it: {ph.skipped.map((x) => `${x.name.toLowerCase()} at ${clock(x.start)}`).join(', ')}</small> : null}</div> : null}
+    <button className="btn wide" onClick={() => open('samsung')}>{on ? 'Samsung Health connection' : 'Connect Samsung Health'}</button>
+    {on ? <h3>Add something Samsung Health missed</h3> : <button className="btn wide" onClick={paste}>Paste from my phone’s health app</button>}{msg ? <p className="small" role="status">{msg}</p> : null}
+    <div className="grid2">{on && ph?.steps != null ? null : <Field label="Steps"><Num value={steps} onChange={setSteps} /></Field>}<Field label="Cardio"><Num value={minutes} onChange={setMin} suffix="min" /></Field></div>
     {w ? <Notice>Weight {w.v} {w.u} will be saved too. <button className="linkbtn" onClick={() => setW(null)}>Leave it out</button></Notice> : null}
     <Field label="What did you do? (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="30 minute walk" /></Field>
     <p className="muted small">Your calorie target already includes your usual activity, so activity here doesn’t add extra calories.</p></Sheet>;

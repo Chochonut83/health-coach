@@ -30,7 +30,7 @@ export function WeightChart({ points, unit, label }) {
     <div className="legend"><span><i className="k-line" />Trend</span><span><i className="k-dot" />Weigh-ins</span></div></div>;
 }
 
-export function DayBars({ days, target, unit, cls, label, targetLabel }) {
+export function DayBars({ days, target, unit, cls, label, targetLabel, dp = 0 }) {
   const max = Math.max(target * 1.15, ...days.map((d) => d.v || 0)); const bw = (W - L - Rr) / days.length; const x = (j) => L + bw * (j + 0.5); const y = (v) => T + (1 - v / max) * (H - T - B); const w = Math.min(24, bw - 3);
   const [i, on] = useScrub(days.length, x);
   return <div className="chart"><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} {...on}>
@@ -38,5 +38,5 @@ export function DayBars({ days, target, unit, cls, label, targetLabel }) {
     {days.map((d, j) => { const h = H - B - y(d.v || 0); if (h < 0.5) return null; const r = Math.min(4, h, w / 2); const x0 = x(j) - w / 2; return <path key={d.date} className={`barm ${cls} ${i != null && i !== j ? 'dim' : ''}`} d={`M${x0} ${H - B}V${y(d.v) + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${H - B}z`} />; })}
     <line x1={L} x2={W - Rr} y1={y(target)} y2={y(target)} className="ref" /><text x={W - Rr} y={y(target) - 5} textAnchor="end" className="reflabel">{targetLabel}</text>
     <text x={L} y={H - 5}>{short(days[0].date)}</text><text x={W - Rr} y={H - 5} textAnchor="end">{short(days[days.length - 1].date)}</text></svg>
-    {i != null ? <Tip x={x(i)}><b>{days[i].v ? `${Math.round(days[i].v).toLocaleString('en-CA')} ${unit}` : 'Not logged'}</b><span>{short(days[i].date)}</span></Tip> : null}</div>;
+    {i != null ? <Tip x={x(i)}><b>{days[i].v ? `${Number(days[i].v.toFixed(dp)).toLocaleString('en-CA')} ${unit}` : 'Not logged'}</b><span>{short(days[i].date)}</span></Tip> : null}</div>;
 }

@@ -16,7 +16,7 @@ export function Evening({ date, onClose }) {
     if (ran.current) return; ran.current = true;
     const sig = JSON.stringify([Object.entries(day?.entries || {}).map(([k, e]) => [k, e.qty, e.unit, e.meal]).sort(), Object.keys(day?.supps || {}).sort(), targets.kcal, targets.p]);
     if (day?.coach?.sig === sig) { setAdvice(day.coach); return; }
-    const facts = dayFacts({ day, days: st.days, today: date, targets, profile: st.profile, foods: st.foods, supps: st.supps, weights: st.weights, workouts: st.workouts });
+    const facts = dayFacts({ day, days: st.days, today: date, targets, profile: st.profile, foods: st.foods, supps: st.supps, weights: st.weights, workouts: st.workouts, phone: st.phone });
     const draft = eveningAdvice(facts); setAdvice(draft);
     const save = (a) => { if (facts.count) store.setDay(date, { coach: { ...a, sig }, closedAt: Date.now() }); };
     if (!aiAvailable || !facts.count || st.profile.aiCoach === false || !navigator.onLine) { save(draft); return; }
@@ -32,7 +32,7 @@ export default function Coach() {
   const day = st.days[today]; const past = Object.keys(st.days).filter((k) => k < today && st.days[k].coach).sort().reverse().slice(0, 14); const pat = patterns(st.days, today, targets); const [openDay, setOpenDay] = useState(null);
   async function ask(text) {
     setErr(''); setBusy(true); setQ('');
-    try { const a = await askCoach(text, dayFacts({ day, days: st.days, today, targets, profile: st.profile, foods: st.foods, supps: st.supps, weights: st.weights, workouts: st.workouts }), chat.slice(-4)); setChat((c) => [...c, { q: text, a }]); } catch (e) { setErr(errorText(e)); setQ(text); } finally { setBusy(false); }
+    try { const a = await askCoach(text, dayFacts({ day, days: st.days, today, targets, profile: st.profile, foods: st.foods, supps: st.supps, weights: st.weights, workouts: st.workouts, phone: st.phone }), chat.slice(-4)); setChat((c) => [...c, { q: text, a }]); } catch (e) { setErr(errorText(e)); setQ(text); } finally { setBusy(false); }
   }
   return <div className="page">
     <header className="pagehead"><h1>Coach</h1></header>

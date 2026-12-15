@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ConfirmButton, Icon, Notice, Segmented, Sheet, useApp } from './ui.jsx';
 import { DayBars, WeightChart } from './charts.jsx';
+import { activeDays, hm, phoneDay } from '../lib/samsung.js';
 import { activityFromWorkouts, liftProgress, training } from '../lib/hevy.js';
 import { ACTIVITY, addDays, dayKey, dayTotals, keyToDate, suggestAdjustment, weeklyChange, weightTrend } from '../lib/calc.js';
 
@@ -14,7 +15,8 @@ export default function Trends() {
   const logged = days.filter((d) => d.kcal > 0); const avg = (k) => (logged.length ? Math.round(logged.reduce((a, d) => a + d[k], 0) / logged.length) : 0);
   const wk = (kg) => `${kg > 0.005 ? '+' : kg < -0.005 ? '−' : ''}${Math.abs(fromKg(kg)).toFixed(1)} ${unit} a week`;
   const as = [...st.assessments].sort((a, b) => (a.date < b.date ? 1 : -1));
-  const tr = training(st.workouts, today); const fit = activityFromWorkouts(tr.perWeek, st.profile.activity); const lifts = liftProgress(st.workouts, today); const recent = [...st.workouts].sort((a, b) => b.at - a.at); const [wo, setWo] = useState(null); const actLabel = (v) => ACTIVITY.find(([k]) => k === v)?.[1].toLowerCase();
+  const tr = training(st.workouts, today, activeDays(st.phone, st.workouts)); const fit = activityFromWorkouts(tr.perWeek, st.profile.activity); const lifts = liftProgress(st.workouts, today); const recent = [...st.workouts].sort((a, b) => b.at - a.at); const [wo, setWo] = useState(null); const actLabel = (v) => ACTIVITY.find(([k]) => k === v)?.[1].toLowerCase();
+  const pd = days.map((d) => phoneDay(st.phone.find((r) => r.date === d.date), st.workouts)); const mean = (f) => { const v = pd.map((d) => (d ? f(d) : 0)).filter((x) => x > 0); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : 0; }; const stepAvg = mean((d) => d.steps); const sleepAvg = mean((d) => d.sleep?.min);
   const ROWS = [['weightKg', 'Weight', true], ['bodyFat', 'Body fat', '%'], ['leanKg', 'Lean mass', true], ['muscleKg', 'Muscle', true], ['visceral', 'Visceral fat level', ''], ['waistCm', 'Waist', 'cm'], ['restingHr', 'Resting heart rate', 'bpm']];
   const show = (a, k, u) => (a?.[k] == null ? '–' : u === true ? `${fromKg(a[k]).toFixed(1)} ${unit}` : `${a[k]}${u === '%' ? '%' : u ? ` ${u}` : ''}`);
   return <div className="page">
@@ -30,6 +32,9 @@ export default function Trends() {
 
     <section className="block"><h2>Calories, last 14 days</h2>{logged.length ? <><p className="stat"><strong>{avg('kcal').toLocaleString('en-CA')}</strong> average on {logged.length} logged {logged.length === 1 ? 'day' : 'days'}</p><DayBars days={days.map((d) => ({ date: d.date, v: d.kcal }))} target={targets.kcal} unit="calories" cls="k" targetLabel={`Target ${targets.kcal.toLocaleString('en-CA')}`} label={`Calories per day, average ${avg('kcal')}`} /></> : <p className="muted">Log a day of meals to see this fill in.</p>}</section>
     {logged.length ? <section className="block"><h2>Protein, last 14 days</h2><p className="stat"><strong>{avg('p')} g</strong> average</p><DayBars days={days.map((d) => ({ date: d.date, v: d.p }))} target={targets.p} unit="g" cls="p" targetLabel={`Target ${targets.p} g`} label={`Protein per day, average ${avg('p')} grams`} /></section> : null}
+
+    {stepAvg ? <section className="block"><h2>Steps, last 14 days</h2><p className="stat"><strong>{stepAvg.toLocaleString('en-CA')}</strong> average</p><DayBars days={days.map((d, i) => ({ date: d.date, v: pd[i]?.steps || 0 }))} target={8000} unit="steps" cls="k" targetLabel="Guide 8,000" label={`Steps per day, average ${stepAvg}`} /></section> : null}
+    {sleepAvg ? <section className="block"><h2>Sleep, last 14 days</h2><p className="stat"><strong>{hm(sleepAvg)}</strong> average</p><DayBars days={days.map((d, i) => ({ date: d.date, v: (pd[i]?.sleep?.min || 0) / 60 }))} target={7} unit="hours" cls="s" dp={1} targetLabel="Guide 7 h" label={`Hours of sleep per night, average ${hm(sleepAvg)}`} /></section> : null}
 
     <section className="block"><div className="block__head"><h2>Workouts</h2><button className="addbtn" aria-label="Hevy and workouts" onClick={() => open('hevy')}><Icon name="plus" size={20} /></button></div>
       {recent.length ? <><p className="stat"><strong>{tr.week}</strong> training {tr.week === 1 ? 'day' : 'days'} this week{tr.perWeek != null ? `, ${tr.perWeek.toFixed(1)} a week this month` : ''}</p>

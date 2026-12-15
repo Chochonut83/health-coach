@@ -37,3 +37,10 @@ npm run test:screens   # walks the app at phone size, with AI and network faked
 ```
 
 Food data: USDA National Nutrient Database for Standard Reference, Release 28 (public domain). Packaged foods: [Open Food Facts](https://openfoodfacts.org), Open Database Licence.
+
+## Samsung Health
+
+Web apps can't read Samsung Health. The HC Webhook Android app reads it through Health Connect and posts to `inbox/<48 hex key>` in the Realtime Database every 3 hours. Health Coach imports the messages into `users/{uid}/phone/{date}` when it opens, then deletes them.
+
+- Rules are in `database.rules.json` (publish them in the Firebase console, Realtime Database, Rules). Anyone holding the key can add a message. Only the paired account can read or delete.
+- `src/lib/samsung.js` decides what counts. Hevy wins: overlapping sessions, and weight training on a Hevy day, are left out.

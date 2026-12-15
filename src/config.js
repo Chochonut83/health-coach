@@ -7,6 +7,7 @@ export const firebaseConfig = {
   storageBucket: 'health-coach-ccae5.firebasestorage.app',
   messagingSenderId: '1002725289433',
   appId: '1:1002725289433:web:4072bdddc85a0d50513dc8',
+  databaseURL: 'https://health-coach-ccae5-default-rtdb.firebaseio.com',
 };
 
 // reCAPTCHA Enterprise site key used by Firebase App Check (also public).

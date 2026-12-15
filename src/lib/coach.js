@@ -3,6 +3,7 @@
 import { NUTRIENTS, fmt } from './nutrients.js';
 import { addDays, dayTotals, itemNutrients, overLimits, round, weeklyChange, weighInDue } from './calc.js';
 import { training } from './hevy.js';
+import { activeDays, bodyFacts, hm } from './samsung.js';
 
 export const MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
 export const mealLabel = (m) => MEALS.find(([k]) => k === m)?.[1] || m;
@@ -82,7 +83,7 @@ export function patterns(days, today, targets) {
 }
 
 /** Everything the coach knows about the day, as plain facts. */
-export function dayFacts({ day, days, today, targets, profile, foods, supps, weights, workouts = [] }) {
+export function dayFacts({ day, days, today, targets, profile, foods, supps, weights, workouts = [], phone = [] }) {
   const t = dayTotals(day);
   const left = { kcal: Math.round(targets.kcal - (t.total.kcal || 0)) };
   for (const k of ['p', 'c', 'f']) left[k] = Math.round(targets[k] - (t.total[k] || 0));
@@ -101,7 +102,8 @@ export function dayFacts({ day, days, today, targets, profile, foods, supps, wei
     weightPerWeekKg: weeklyChange(weights || [], today)?.perWeek ?? null,
     weighTomorrow: weighInDue(weights || [], addDays(today, 1), profile.weighDays),
     avoid: profile.avoid || '',
-    training: { ...training(workouts, today), ...trainingProtein(workouts, days, today, targets) },
+    body: bodyFacts(phone, workouts, today),
+    training: { ...training(workouts, today, activeDays(phone, workouts)), ...trainingProtein(workouts, days, today, targets) },
   };
 }
 
@@ -153,10 +155,14 @@ export function eveningAdvice(f) {
     const what = `${tr.today.title}${tr.today.minutes ? `, ${tr.today.minutes} minutes` : ''}`;
     tonight.push(pShort ? `You trained today (${what}), so closing the protein gap matters more than usual.` : `You trained today (${what}) and got the protein to recover from it.`);
   }
+  const b = f.body || {};
+  if (b.sleepMin && b.sleepMin < 390) tonight.push(`You slept ${hm(b.sleepMin)} last night. Short sleep makes you hungrier the next day, so aim to be in bed earlier tonight.`);
   if (f.missedSupps.length) tonight.push(`Not ticked off yet: ${join(f.missedSupps)}. Check the label for timing, and don’t double up tomorrow if you miss it.`);
   for (const o of f.over) tomorrow.push(`${o.label} went over the safe daily limit: ${o.text}. Check your supplement doses, and ask a pharmacist if this is regular.`);
 
   const pt = f.pattern;
+  if (b.steps != null && b.avgSteps && b.steps < 0.6 * b.avgSteps) tomorrow.push(`You took ${n0(b.steps)} steps today, against your usual ${n0(b.avgSteps)}. A 20 minute walk after a meal is an easy way back.`);
+  if (b.avgSleepMin && b.avgSleepMin < 390 && !(b.sleepMin < 390)) tomorrow.push(`You’ve averaged ${hm(b.avgSleepMin)} of sleep this week. Most adults need at least 7 hours.`);
   if (tr?.loggedTrainingDays >= 3 && tr.shortTrainingDays >= tr.loggedTrainingDays / 2) tomorrow.push(`Protein was short on ${tr.shortTrainingDays} of your last ${tr.loggedTrainingDays} training days. Plan a high-protein meal or shake after your next workout.`);
   if (pt.lowProteinMeal) tomorrow.push(`Add protein at ${pt.lowProteinMeal.meal}. It has averaged only ${pt.lowProteinMeal.avg} g, and you were short on ${pt.proteinShortDays} of your last ${pt.loggedDays} logged days.`);
   if (f.fiberKnown && f.eaten.fiber != null && f.eaten.fiber < 0.6 * f.target.fiber) tomorrow.push(`Fibre was ${f.eaten.fiber} g of ${f.target.fiber} g. Add ${SOURCES.fiber}.`);

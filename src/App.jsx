@@ -7,6 +7,7 @@ import Coach, { Evening } from './components/Coach.jsx';
 import Profile, { Assessment, Onboarding } from './components/Profile.jsx';
 import Log from './components/Log.jsx';
 import Hevy, { useHevySync, takeShared } from './components/Hevy.jsx';
+import Samsung, { useSamsungSync } from './components/Samsung.jsx';
 import { SuppForm } from './components/FoodForm.jsx';
 import { LB, computeTargets, dayKey, weighInDue, weightTrend } from './lib/calc.js';
 import { STARTER_FOODS, loadFoods } from './lib/foods.js';
@@ -59,14 +60,14 @@ export default function App() {
     if (!seen && weighInDue(st.weights, t, st.profile.weighDays)) setSheet({ name: 'weigh' });
   }, [ready, date]);
 
-  const hevy = useHevySync({ ready, st, store });
+  const hevy = useHevySync({ ready, st, store }); const samsung = useSamsungSync({ ready, st, store });
   useEffect(() => { if (ready) takeShared().then((f) => f && setSheet({ name: 'hevy', props: { file: f } })); }, [ready]);
 
   if (!store || user === undefined || (user && !st && (gate === '' || gate === 'ok'))) return <main className="welcome"><img src={`${import.meta.env.BASE_URL}icons/icon-512.png`} alt="" /><Busy>Opening Health Coach</Busy></main>;
   if (!user || gate === 'denied' || gate === 'problem') return <Welcome store={store} denied={gate === 'denied'} problem={gate === 'problem'} onRetry={() => { setGate(''); setTries(tries + 1); }} />;
 
   const unit = st.profile.units || 'lb'; const close = () => setSheet(null);
-  const ctx = { hevy, st, store, user, date, setDate, targets, latest, unit, toast, toKg: (v) => (unit === 'kg' ? v : v * LB), fromKg: (v) => (unit === 'kg' ? v : v / LB), open: (name, props) => setSheet({ name, props }), openCoach: (d) => setSheet({ name: 'evening', props: { date: d } }),
+  const ctx = { hevy, samsung, st, store, user, date, setDate, targets, latest, unit, toast, toKg: (v) => (unit === 'kg' ? v : v * LB), fromKg: (v) => (unit === 'kg' ? v : v / LB), open: (name, props) => setSheet({ name, props }), openCoach: (d) => setSheet({ name: 'evening', props: { date: d } }),
     takeSupp: (s, qty = 1) => store.setDay(date, { supps: { [s.id]: { suppId: s.id, name: s.name, n: s.n || {}, qty, at: Date.now() } } }) };
   if (!ready) return <Ctx.Provider value={ctx}><Onboarding />{msg ? <div className="toast" role="status">{msg.t}</div> : null}</Ctx.Provider>;
   const S = sheet?.name;
@@ -81,7 +82,7 @@ export default function App() {
       {S === 'log' ? <Log key={JSON.stringify(sheet.props)} start={sheet.props} onClose={close} /> : null}
       {S === 'weigh' ? <WeighIn onClose={close} /> : null}{S === 'activity' ? <Activity onClose={close} /> : null}{S === 'nutrients' ? <NutrientsSheet onClose={close} /> : null}
       {S === 'profile' ? <Profile onClose={close} /> : null}{S === 'assess' ? <Assessment onClose={close} /> : null}{S === 'evening' ? <Evening date={sheet.props.date} onClose={close} /> : null}
-      {S === 'hevy' ? <Hevy {...sheet.props} onClose={close} /> : null}
+      {S === 'samsung' ? <Samsung onClose={close} /> : null}{S === 'hevy' ? <Hevy {...sheet.props} onClose={close} /> : null}
       {S === 'supp' ? <SuppForm onClose={close} onSave={(s) => { store.put('supps', s.id, s); toast('Supplement saved'); close(); }} /> : null}
       {msg ? <div className="toast" role="status">{msg.t}</div> : null}
     </Ctx.Provider>

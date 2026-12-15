@@ -4,15 +4,17 @@
 //   users/{uid}/foods|meals|supps|assessments/{id}
 //   users/{uid}/weights/{date}  { date, kg, at }
 //   users/{uid}/workouts/{date-time}  from Hevy
+//   users/{uid}/phone/{date}    steps, sleep and cardio from Samsung Health
+//   users/{uid}/private/samsung { key }   the drop box name; messages wait in the Realtime Database until read here
 //   users/{uid}/private/hevy    { key }   the owner's Hevy key; never exported or sent to the AI
 //   app/owner                   { uid }   set once by the first sign-in; nobody else can get in after that
 import { firebaseConfig, appCheckSiteKey } from '../config.js';
 import { addDays, dayKey } from './calc.js';
 
-const COLLECTIONS = ['foods', 'meals', 'supps', 'weights', 'assessments', 'workouts'];
+const COLLECTIONS = ['foods', 'meals', 'supps', 'weights', 'assessments', 'workouts', 'phone'];
 export const HISTORY_DAYS = 120;
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const empty = () => ({ profile: {}, days: {}, foods: [], meals: [], supps: [], weights: [], assessments: [], workouts: [] });
+const empty = () => ({ profile: {}, days: {}, foods: [], meals: [], supps: [], weights: [], assessments: [], workouts: [], phone: [] });
 
 // ---------------------------------------------------------------- Firebase
 async function firebaseStore() {
@@ -65,7 +67,7 @@ async function firebaseStore() {
       const un = [
         F.onSnapshot(F.doc(db, 'users', uid), (s) => { st.profile = s.data()?.profile || {}; push('profile'); }, fail),
         F.onSnapshot(F.query(sub(uid, 'days'), F.where('date', '>=', addDays(dayKey(), -HISTORY_DAYS))), (s) => { st.days = Object.fromEntries(s.docs.map((d) => [d.id, d.data()])); push('days'); }, fail),
-        ...COLLECTIONS.map((c) => F.onSnapshot(c === 'workouts' ? F.query(sub(uid, c), F.where('date', '>=', addDays(dayKey(), -HISTORY_DAYS))) : sub(uid, c), (s) => { st[c] = s.docs.map((d) => ({ ...d.data(), id: d.id })); push(c); }, fail)),
+        ...COLLECTIONS.map((c) => F.onSnapshot(['workouts', 'phone'].includes(c) ? F.query(sub(uid, c), F.where('date', '>=', addDays(dayKey(), -HISTORY_DAYS))) : sub(uid, c), (s) => { st[c] = s.docs.map((d) => ({ ...d.data(), id: d.id })); push(c); }, fail)),
       ];
       return () => un.forEach((u) => u());
     },
@@ -75,6 +77,22 @@ async function firebaseStore() {
     put: (c, id, data) => go(F.setDoc(sub(uid, c, id), strip(data))),
     putMany(c, list) { for (let i = 0; i < list.length; i += 400) { const b = F.writeBatch(db); list.slice(i, i + 400).forEach((x) => b.set(sub(uid, c, x.id), strip(x))); go(b.commit()); } },
     remove: (c, id) => go(F.deleteDoc(sub(uid, c, id))),
+    inboxUrl: (key) => `${firebaseConfig.databaseURL}/inbox/${key}.json`,
+    async openInbox(key) { const D = await import('firebase/database'); await D.set(D.ref(D.getDatabase(app), `pairs/${key}`), uid); },
+    async closeInbox(key) {
+      const D = await import('firebase/database'); const d = D.getDatabase(app); const s = await D.get(D.ref(d, `inbox/${key}`));
+      if (s.exists()) await D.update(D.ref(d), Object.fromEntries(Object.keys(s.val()).map((k) => [`inbox/${key}/${k}`, null]))); await D.remove(D.ref(d, `pairs/${key}`));
+    },
+    /** Hands over waiting messages, and empties the box only after they've been saved. */
+    async readInbox(key, use) {
+      const D = await import('firebase/database'); const d = D.getDatabase(app); let total = 0;
+      for (let i = 0; i < 10; i += 1) {
+        const s = await D.get(D.query(D.ref(d, `inbox/${key}`), D.orderByKey(), D.limitToFirst(50))); if (!s.exists()) break;
+        const v = s.val(); const ids = Object.keys(v).sort(); await use(ids.map((k) => v[k])); total += ids.length;
+        await D.update(D.ref(d), Object.fromEntries(ids.map((k) => [`inbox/${key}/${k}`, null]))); if (ids.length < 50) break;
+      }
+      return total;
+    },
     getSecret: async (n) => (await F.getDoc(sub(uid, 'private', n))).data()?.key || '',
     setSecret: (n, key) => go(key ? F.setDoc(sub(uid, 'private', n), { key }) : F.deleteDoc(sub(uid, 'private', n))),
     async exportAll() {
@@ -116,6 +134,8 @@ function localStore() {
     removeFromDay(d, kind, id) { const day = { ...st.days[d], [kind]: { ...st.days[d]?.[kind] } }; delete day[kind][id]; st.days = { ...st.days, [d]: day }; save(); },
     put(c, id, data) { st[c] = [...st[c].filter((x) => x.id !== id), { ...data, id }]; save(); },
     putMany(c, list) { const ids = new Set(list.map((x) => x.id)); st[c] = [...st[c].filter((x) => !ids.has(x.id)), ...list]; save(); },
+    inboxUrl: (key) => `https://example.invalid/inbox/${key}.json`, async openInbox() {}, async closeInbox() {},
+    async readInbox(key, use) { const m = window.__inbox || []; window.__inbox = []; if (m.length) await use(m); return m.length; },
     async getSecret(n) { return localStorage.getItem(`${KEY}-${n}`) || ''; },
     setSecret(n, k) { if (k) localStorage.setItem(`${KEY}-${n}`, k); else localStorage.removeItem(`${KEY}-${n}`); },
     remove(c, id) { st[c] = st[c].filter((x) => x.id !== id); save(); },
