@@ -69,7 +69,7 @@ const FOOD_RULES = `You turn what someone ate into structured food items for a n
 
 /** input: { text } | { audio } | { images: [] , note } -> review items */
 export async function readFood(input, { foods, supps }) {
-  const saved = [...foods.slice(0, 150).map((f) => `${f.id} | food | ${f.name} ${f.brand || ''} | ${f.serving?.label}`), ...supps.map((s) => `${s.id} | supplement | ${s.name} | ${s.dose || ''}`)].join('\n');
+  const saved = [...foods.slice(0, 150).map((f) => `${f.id} | food | ${f.name} ${f.brand || ''} | ${f.serving?.label}`), ...supps.filter((s) => !s.med).map((s) => `${s.id} | supplement | ${s.name} | ${s.dose || ''}`)].join('\n');
   const parts = [{ text: `SAVED:\n${saved || '(none)'}\n\n${input.text ? `WHAT THEY SAID: ${input.text}` : input.audio ? 'Listen to the recording.' : `Look at the photo${input.images.length > 1 ? 's of one meal' : ''}.${input.note ? ` The person adds: ${input.note}` : ''}`}` }];
   if (input.audio) parts.push(input.audio);
   if (input.images) parts.push(...input.images);

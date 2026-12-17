@@ -68,7 +68,7 @@ export default function App() {
 
   const unit = st.profile.units || 'lb'; const close = () => setSheet(null);
   const ctx = { hevy, samsung, st, store, user, date, setDate, targets, latest, unit, toast, toKg: (v) => (unit === 'kg' ? v : v * LB), fromKg: (v) => (unit === 'kg' ? v : v / LB), open: (name, props) => setSheet({ name, props }), openCoach: (d) => setSheet({ name: 'evening', props: { date: d } }),
-    takeSupp: (s, qty = 1) => store.setDay(date, { supps: { [s.id]: { suppId: s.id, name: s.name, n: s.n || {}, qty, at: Date.now() } } }) };
+    takeSupp: (s, qty = 1) => store.setDay(date, { supps: { [s.id]: { suppId: s.id, name: s.name, n: s.n || {}, qty, at: Date.now(), ...(s.med ? { med: true } : {}) } } }) };
   if (!ready) return <Ctx.Provider value={ctx}><Onboarding />{msg ? <div className="toast" role="status">{msg.t}</div> : null}</Ctx.Provider>;
   const S = sheet?.name;
   return (

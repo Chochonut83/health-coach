@@ -41,6 +41,9 @@ export const NUTRIENTS = {
   o3: { label: 'Omega-3 (EPA + DHA)', unit: 'mg', dp: 0, group: 'extra', supp: true, info: true },
   crea: { label: 'Creatine', unit: 'g', dp: 1, group: 'extra', supp: true, info: true },
   caf: { label: 'Caffeine', unit: 'mg', dp: 0, group: 'extra', supp: true, limit: true },
+  coq10: { label: 'CoQ10', unit: 'mg', dp: 0, group: 'extra', supp: true, info: true },
+  pqq: { label: 'PQQ', unit: 'mg', dp: 0, group: 'extra', supp: true, info: true },
+  ino: { label: 'Inositol', unit: 'mg', dp: 0, group: 'extra', supp: true, info: true },
   ret: { label: 'Retinol', unit: 'mcg', dp: 0, hidden: true },
 };
 

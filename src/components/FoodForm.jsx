@@ -53,7 +53,7 @@ export default function FoodForm({ start = {}, onClose, onSave, onDelete, intro 
 
 const SUPP_KEYS = VISIBLE_KEYS.filter((k) => !['kcal', 'p', 'c', 'f', 'fiber', 'sugar', 'satf', 'chol', 'na'].includes(k));
 export function SuppForm({ start = {}, onClose, onSave, onDelete }) {
-  const [s, setS] = useState({ id: start.id, name: start.name || '', dose: start.dose || '', daily: start.daily ?? true, when: start.when || '', n: { ...start.n } });
+  const [s, setS] = useState({ id: start.id, name: start.name || '', dose: start.dose || '', daily: start.daily ?? true, every: start.every || 1, med: !!start.med, when: start.when || '', n: { ...start.n } });
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [adding, setAdding] = useState('');
   const shown = SUPP_KEYS.filter((k) => k in s.n);
   async function scan(files) {
@@ -64,14 +64,17 @@ export function SuppForm({ start = {}, onClose, onSave, onDelete }) {
     <Sheet full title={start.id ? 'Edit supplement' : 'New supplement'} onClose={onClose} footer={<>
       {onDelete ? <ConfirmButton onConfirm={onDelete}>Delete</ConfirmButton> : null}
       <button className="btn btn--primary grow" disabled={!s.name.trim()} onClick={() => onSave({ ...s, id: s.id || newId(), name: s.name.trim(), n: clean(s.n) })}>Save supplement</button></>}>
-      {aiAvailable ? <PhotoButton multiple onFiles={scan} className="btn wide"><Icon name="camera" size={20} /> Fill in from a label photo</PhotoButton> : null}
+      {aiAvailable && !s.med ? <PhotoButton multiple onFiles={scan} className="btn wide"><Icon name="camera" size={20} /> Fill in from a label photo</PhotoButton> : null}
       {busy ? <Busy>Reading the label</Busy> : null}{err ? <Notice tone="error">{err}</Notice> : null}
       <Field label="Name"><input value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} placeholder="Vitamin D3" /></Field>
       <div className="grid2">
         <Field label="Dose"><input value={s.dose} onChange={(e) => setS({ ...s, dose: e.target.value })} placeholder="1 capsule" /></Field>
         <Field label="When (optional)"><input value={s.when} onChange={(e) => setS({ ...s, when: e.target.value })} placeholder="With breakfast" /></Field>
       </div>
-      <Switch checked={s.daily} onChange={(daily) => setS({ ...s, daily })}>I take this every day</Switch>
+      <Field label="How often"><select value={!s.daily ? 'need' : s.every === 2 ? 'second' : 'day'} onChange={(e) => setS({ ...s, daily: e.target.value !== 'need', every: e.target.value === 'second' ? 2 : 1 })}>
+        <option value="day">Every day</option><option value="second">Every second day</option><option value="need">When needed</option></select></Field>
+      <Switch checked={s.med} onChange={(med) => setS({ ...s, med })}>This is a medicine</Switch>
+      {s.med ? <p className="muted small">You can tick it off like the rest. Its name and dose are never sent to the AI, so the coach won’t mention it.</p> : null}
       <h3>What’s in one dose</h3>
       {shown.length ? <NutrientInputs keys={shown} n={s.n} set={(k, v) => setS((x) => ({ ...x, n: { ...x.n, [k]: v } }))} /> : <p className="muted small">Add what the label lists, so it counts toward your day.</p>}
       <Field label="Add a nutrient" hint="Vitamin D: 1,000 IU is 25 mcg. Vitamin A (retinol): 1,000 IU is 300 mcg."><select value={adding} onChange={(e) => { const k = e.target.value; setAdding(''); if (k) setS((x) => ({ ...x, n: { ...x.n, [k]: null } })); }}>

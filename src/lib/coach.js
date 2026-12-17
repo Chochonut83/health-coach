@@ -83,6 +83,9 @@ export function patterns(days, today, targets) {
   return out;
 }
 
+/** Is this one due on the date? `every: 2` means every second day, counted from the last day it was ticked. */
+export const suppDue = (s, days, date) => !!s.daily && !(s.every === 2 && days?.[addDays(date, -1)]?.supps?.[s.id]);
+
 /** dayFacts for a date, straight from the app's data. */
 export const factsFor = (st, date, targets) => dayFacts({ day: st.days[date], days: st.days, today: date, targets, profile: st.profile, foods: st.foods, supps: st.supps, weights: st.weights, workouts: st.workouts, phone: st.phone, assessments: st.assessments });
 
@@ -94,6 +97,7 @@ export function dayFacts({ day, days, today, targets, profile, foods, supps, wei
   for (const k of ['p', 'c', 'f']) left[k] = Math.round(targets[k] - (t.total[k] || 0));
   const pat = patterns(days, today, targets);
   const taken = new Set(Object.values(day?.supps || {}).map((s) => s.suppId));
+  const meds = new Set((supps || []).filter((s) => s.med).map((s) => s.id));
   return {
     today, goal: profile.goal || 'maintain',
     eaten: { kcal: Math.round(t.total.kcal || 0), p: Math.round(t.total.p || 0), c: Math.round(t.total.c || 0), f: Math.round(t.total.f || 0), fiber: t.total.fiber == null ? null : Math.round(t.total.fiber), na: t.total.na == null ? null : Math.round(t.total.na) },
@@ -101,7 +105,7 @@ export function dayFacts({ day, days, today, targets, profile, foods, supps, wei
     left, floor: targets.meta.floor, count: t.count,
     fiberKnown: t.coverage.fiber > 0.6, sodiumKnown: t.coverage.na > 0.6,
     over: overLimits(t, targets.meta.limits).map((o) => ({ ...o, label: NUTRIENTS[o.key].label, text: `${fmt(o.key, o.value)} (limit ${fmt(o.key, o.max)})` })),
-    missedSupps: (supps || []).filter((s) => s.daily && !taken.has(s.id)).map((s) => s.name),
+    missedSupps: (supps || []).filter((s) => !s.med && suppDue(s, days, today) && !taken.has(s.id)).map((s) => s.name),
     ideas: left.p >= 10 ? proteinIdeas({ foods, gap: left.p, room: Math.max(left.kcal, 0), avoid: profile.avoid }) : [],
     pattern: pat,
     weightPerWeekKg: weeklyChange(weights || [], today)?.perWeek ?? null,
@@ -109,7 +113,7 @@ export function dayFacts({ day, days, today, targets, profile, foods, supps, wei
     avoid: profile.avoid || '',
     body: bodyFacts(phone, workouts, today, days),
     foods: foodsToday(day, itemNutrients, describeAmount),
-    suppsTaken: Object.values(day?.supps || {}).map((s) => s.name),
+    suppsTaken: Object.entries(day?.supps || {}).filter(([id, s]) => !s.med && !meds.has(id)).map(([, s]) => s.name),
     weight: weightFacts({ profile, targets, weights: weights || [], days, today }),
     assessment: scan ? { date: scan.date, bodyFat: scan.bodyFat ?? null, visceralFatLevel: scan.visceral ?? null, restingHeartRate: scan.restingHr ?? null } : null,
     lifts: liftsToday(workouts, today, profile.units),
@@ -211,7 +215,8 @@ const CHECKS = [
   [/ramipril|lisinopril|perindopril|enalapril|candesartan|losartan|telmisartan|valsartan|irbesartan|spironolactone/i, ['k'], 'Some blood pressure medicines raise potassium, so check'],
   [/alendron|risedron|fosamax|actonel/i, ['ca', 'fe', 'mg'], 'Bone-density medicine can be blocked by'],
 ];
-export function medicineChecks(meds, supps) {
+export function medicineChecks(typed, supps) {
+  const meds = [typed, ...supps.filter((s) => s.med).map((s) => s.name)].filter(Boolean).join(', ');
   if (!meds) return [];
   const out = [];
   for (const [re, keys, lead] of CHECKS) {

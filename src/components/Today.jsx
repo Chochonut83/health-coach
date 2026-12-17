@@ -3,7 +3,7 @@ import { Field, Icon, Notice, Num, Sheet, useApp } from './ui.jsx';
 import Portion from './Portion.jsx';
 import { addDays, dayKey, dayTotals, describeAmount, itemNutrients, keyToDate, overLimits, sum, weighInDue, weeklyChange } from '../lib/calc.js';
 import { GROUPS, NUTRIENTS, VISIBLE_KEYS, fmt } from '../lib/nutrients.js';
-import { MEALS, afternoonCheck, factsFor, mealForHour } from '../lib/coach.js';
+import { MEALS, afternoonCheck, factsFor, mealForHour, suppDue } from '../lib/coach.js';
 import { newId } from '../lib/store.js';
 import { hm, phoneDay } from '../lib/samsung.js';
 import { describeMoves, clock } from './Samsung.jsx';
@@ -41,7 +41,7 @@ export default function Today() {
   const lifts = st.workouts.filter((w) => w.date === date);
   const ph = phoneDay(st.phone.find((r) => r.date === date), st.workouts); const steps = ph?.steps ?? day?.activity?.steps;
   const moved = [steps && `${steps.toLocaleString('en-CA')} steps`, ...(ph ? describeMoves(ph.moves) : []), day?.activity?.minutes && `${day.activity.minutes} min cardio`, ph?.sleep && `${hm(ph.sleep.min)} sleep`].filter(Boolean);
-  const daily = st.supps.filter((s) => s.daily || day?.supps?.[s.id]);
+  const daily = st.supps.filter((s) => suppDue(s, st.days, date) || day?.supps?.[s.id]); const resting = st.supps.filter((s) => s.daily && !daily.includes(s));
   const copyFrom = (m) => { const y = Object.values(st.days[addDays(date, -1)]?.entries || {}).filter((e) => e.meal === m); return y.length ? y : null; };
   const micro = VISIBLE_KEYS.filter((k) => ['vitamin', 'mineral'].includes(NUTRIENTS[k].group) && targets[k]);
   const met = micro.filter((k) => (t.total[k] || 0) >= targets[k]).length;
@@ -71,7 +71,8 @@ export default function Today() {
 
         <section className="meal">
           <div className="meal__head"><h2>Supplements</h2><button className="addbtn" aria-label="Add a supplement" onClick={() => open('supp')}><Icon name="plus" size={20} /></button></div>
-          {daily.length ? <div className="ticks">{daily.map((s) => { const on = !!day?.supps?.[s.id]; return <button key={s.id} role="checkbox" aria-checked={on} className={on ? 'tick on' : 'tick'} onClick={() => (on ? store.removeFromDay(date, 'supps', s.id) : takeSupp(s))}><i><Icon name="check" size={16} /></i><span><b>{s.name}</b><small>{[s.dose, s.when].filter(Boolean).join(', ')}</small></span></button>; })}</div> : <p className="muted small">Add what you take and tick it off each day. It counts toward your vitamins.</p>}
+          {daily.length ? <div className="ticks">{daily.map((s) => { const on = !!day?.supps?.[s.id]; return <button key={s.id} role="checkbox" aria-checked={on} className={on ? 'tick on' : 'tick'} onClick={() => (on ? store.removeFromDay(date, 'supps', s.id) : takeSupp(s))}><i><Icon name="check" size={16} /></i><span><b>{s.name}</b><small>{[s.dose, s.when].filter(Boolean).join(', ')}</small></span></button>; })}</div> : resting.length ? null : <p className="muted small">Add what you take and tick it off each day. It counts toward your vitamins.</p>}
+          {resting.length ? <p className="muted small">Day off, taken the day before: {resting.map((s) => s.name).join(', ')}</p> : null}
         </section>
 
         <button className="linkrow" onClick={() => open('nutrients')}><span><b>Vitamins and minerals</b><small>{t.count || t.suppCount ? `${met} of ${micro.length} targets reached so far` : 'See where today’s food gets you'}</small></span><Icon name="right" size={20} /></button>

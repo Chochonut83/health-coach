@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import { computeTargets, dayTotals, itemNutrients, weightTrend, weeklyChange, weighInDue, suggestAdjustment, overLimits, addDays, factor, describeAmount, defaultPortion, eachUnit, readCount, withUnits, unitOptions } from '../src/lib/calc.js';
-import { eveningAdvice, dayFacts, proteinIdeas, medicineChecks, avoided, afternoonCheck } from '../src/lib/coach.js';
+import { eveningAdvice, dayFacts, proteinIdeas, medicineChecks, avoided, afternoonCheck, suppDue } from '../src/lib/coach.js';
 import { scoreUsda, usdaToFood, normal, offToFood, searchMine, STARTER_FOODS, pieceFromServing } from '../src/lib/foods.js';
 import { readHevyFile, parseTime, fromApi, training, activityFromWorkouts, liftProgress } from '../src/lib/hevy.js';
 import { fromLines } from '../src/lib/assessment.js';
@@ -62,6 +62,23 @@ describe('portions and totals', () => {
     const t = computeTargets(man, { weightKg: 85 });
     const o = overLimits(dayTotals(d), t.meta.limits).map((x) => x.key);
     expect(o).toContain('vd'); expect(o).not.toContain('mg');
+  });
+  it('counts ingredients without a daily target and never warns about them', () => {
+    const t = dayTotals({ supps: { a: { n: { coq10: 100, pqq: 10, ino: 50 }, qty: 2 } } }); expect(t.total.coq10).toBe(200); expect(t.total.pqq).toBe(20); expect(t.total.ino).toBe(100);
+    expect(overLimits(t, computeTargets(man, { weightKg: 85 }).meta.limits)).toEqual([]);
+  });
+  it('knows when an every-second-day supplement is due', () => {
+    const s = { id: 's', daily: true, every: 2 }; const days = { '2026-01-10': { supps: { s: {} } } };
+    expect(suppDue(s, days, '2026-01-11')).toBe(false); expect(suppDue(s, days, '2026-01-12')).toBe(true); expect(suppDue(s, days, '2026-01-13')).toBe(true); expect(suppDue(s, {}, '2026-01-11')).toBe(true);
+    expect(suppDue({ id: 's', daily: true }, days, '2026-01-11')).toBe(true); expect(suppDue({ id: 's', daily: false }, days, '2026-01-12')).toBe(false);
+  });
+  it('keeps medicines out of everything the coach and AI see, but still checks them for conflicts', () => {
+    const supps = [{ id: 'm', name: 'Testmed', daily: true, med: true, n: {} }, { id: 'v', name: 'Vitamin Z', daily: true, n: {} }]; const targets = computeTargets(man, { weightKg: 85 });
+    const facts = (taken) => dayFacts({ day: { supps: taken }, days: {}, today: '2026-01-12', targets, profile: man, foods: [], supps, weights: [] });
+    expect(JSON.stringify(facts({}))).not.toContain('Testmed'); expect(facts({}).missedSupps).toEqual(['Vitamin Z']);
+    const f = facts({ m: { suppId: 'm', name: 'Testmed', n: {} }, v: { suppId: 'v', name: 'Vitamin Z', n: {} }, old: { suppId: 'old', name: 'Testmed', med: true, n: {} } });
+    expect(JSON.stringify(f)).not.toContain('Testmed'); expect(f.suppsTaken).toEqual(['Vitamin Z']);
+    expect(medicineChecks('', [{ name: 'Warfarin', med: true, n: {} }, { name: 'K2', n: { vk: 100 } }]).length).toBe(1);
   });
   it('converts supplement units', () => { expect(toUnit('vd', 1000, 'IU')).toBe(25); expect(toUnit('mg', 0.2, 'g')).toBeCloseTo(200); expect(toUnit('b12', 1, 'mg')).toBeCloseTo(1000); expect(toUnit('ca', 5, 'IU')).toBeNull(); });
 });
