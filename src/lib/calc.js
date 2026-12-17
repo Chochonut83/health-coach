@@ -113,6 +113,7 @@ export function dayTotals(day) {
     const o = {}; for (const k of KEYS) if (s.n?.[k] != null) o[k] = s.n[k] * (s.qty ?? 1); return o;
   }));
   const total = sum([food, supp]);
+  if (total.b3n != null) total.b3 = (total.b3 || 0) + total.b3n; // niacinamide is B3 too; only its upper limit differs
   // Coverage: the share of foods (weighted by calories, min weight 20) that list this nutrient.
   const coverage = {}; const unknown = {};
   const w = foodN.map((n) => Math.max(n.kcal || 0, 20));

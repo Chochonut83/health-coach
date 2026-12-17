@@ -67,6 +67,11 @@ describe('portions and totals', () => {
     const t = dayTotals({ supps: { a: { n: { coq10: 100, pqq: 10, ino: 50 }, qty: 2 } } }); expect(t.total.coq10).toBe(200); expect(t.total.pqq).toBe(20); expect(t.total.ino).toBe(100);
     expect(overLimits(t, computeTargets(man, { weightKg: 85 }).meta.limits)).toEqual([]);
   });
+  it('counts niacinamide toward B3 but holds it to its own limit', () => {
+    const { limits } = computeTargets(man, { weightKg: 85 }).meta; const t = (n) => dayTotals({ ...day(E({ name: 'Tuna', serving: { label: 's' }, n: { kcal: 100, b3: 10 } }, 1)), supps: { a: { n, qty: 1 } } }); const over = (n) => overLimits(t(n), limits).map((x) => x.key);
+    expect(t({ b3n: 100 }).total.b3).toBe(110); expect(t({ b3n: 100 }).total.b3n).toBe(100); expect(t({}).total.b3).toBe(10);
+    expect(over({ b3n: 100 })).toEqual([]); expect(over({ b3n: 600 })).toEqual(['b3n']); expect(over({ b3: 100 })).toEqual(['b3']); expect(over({ b3: 20, b3n: 100 })).toEqual([]);
+  });
   it('knows when an every-second-day supplement is due', () => {
     const s = { id: 's', daily: true, every: 2 }; const days = { '2026-01-10': { supps: { s: {} } } };
     expect(suppDue(s, days, '2026-01-11')).toBe(false); expect(suppDue(s, days, '2026-01-12')).toBe(true); expect(suppDue(s, days, '2026-01-13')).toBe(true); expect(suppDue(s, {}, '2026-01-11')).toBe(true);

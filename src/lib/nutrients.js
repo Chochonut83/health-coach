@@ -22,6 +22,7 @@ export const NUTRIENTS = {
   b1: { label: 'B1 (thiamin)', unit: 'mg', dp: 2, group: 'vitamin' },
   b2: { label: 'B2 (riboflavin)', unit: 'mg', dp: 2, group: 'vitamin' },
   b3: { label: 'B3 (niacin)', unit: 'mg', dp: 1, group: 'vitamin' },
+  b3n: { label: 'B3 (niacinamide)', unit: 'mg', dp: 0, group: 'vitamin', supp: true, info: true },
   b5: { label: 'B5 (pantothenic acid)', unit: 'mg', dp: 1, group: 'vitamin' },
   b6: { label: 'B6', unit: 'mg', dp: 2, group: 'vitamin' },
   b7: { label: 'B7 (biotin)', unit: 'mcg', dp: 0, group: 'vitamin', supp: true },
@@ -104,7 +105,10 @@ export function upperLimits(age) {
     vc: { max: 2000, basis: 'total' },
     vd: { max: 100, basis: 'total' },
     ve: { max: 1000, basis: 'supp' },
+    // 35 mg is set by flushing, which niacinamide doesn't cause. Niacinamide gets its own line: side effects are
+    // reported from 500 mg (NIH), which is stricter than Europe's 900 mg limit.
     b3: { max: 35, basis: 'supp' },
+    b3n: { max: 500, basis: 'supp' },
     b6: { max: 100, basis: 'total' },
     b9: { max: 1000, basis: 'supp' },
     cho: { max: 3500, basis: 'total' },
