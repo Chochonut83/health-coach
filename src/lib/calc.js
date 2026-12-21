@@ -128,6 +128,28 @@ export function dayTotals(day) {
   return { food, supp, total, coverage, unknown, byMeal, count: entries.length, suppCount: supps.length };
 }
 
+/**
+ * Where one nutrient came from on a day: each food and supplement that gave some, largest first,
+ * and the foods that don't list it. B3 includes niacinamide, as in the day's total.
+ */
+export function nutrientSources(day, key) {
+  const keys = key === 'b3' ? ['b3', 'b3n'] : [key];
+  const pick = (n, k = 1) => keys.reduce((a, x) => (n?.[x] != null ? (a ?? 0) + n[x] * k : a), null);
+  const rows = []; const missing = [];
+  for (const [id, e] of Object.entries(day?.entries || {})) {
+    const v = pick(itemNutrients(e));
+    if (v == null) missing.push({ id, name: e.food.name, meal: e.meal });
+    else if (v > 0) rows.push({ id, kind: 'food', name: e.food.name, meal: e.meal, amount: describeAmount(e), at: e.at || 0, value: v });
+  }
+  for (const [id, s] of Object.entries(day?.supps || {})) {
+    const v = pick(s.n, s.qty ?? 1);
+    if (v > 0) rows.push({ id, kind: 'supp', name: s.name || 'Supplement', amount: (s.qty ?? 1) === 1 ? '' : `× ${s.qty}`, at: s.at || 0, value: v });
+  }
+  rows.sort((a, b) => b.value - a.value || a.at - b.at);
+  const total = rows.reduce((a, r) => a + r.value, 0);
+  return { rows: rows.map((r) => ({ ...r, share: total ? r.value / total : 0 })), missing, total };
+}
+
 // ---------------------------------------------------------------- targets
 export const ACTIVITY = [
   ['1.2', 'Mostly sitting', 'Desk job, little exercise'],

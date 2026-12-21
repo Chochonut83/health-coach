@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { computeTargets, dayTotals, itemNutrients, weightTrend, weeklyChange, weighInDue, suggestAdjustment, overLimits, addDays, factor, describeAmount, defaultPortion, eachUnit, readCount, withUnits, unitOptions } from '../src/lib/calc.js';
+import { computeTargets, dayTotals, nutrientSources, itemNutrients, weightTrend, weeklyChange, weighInDue, suggestAdjustment, overLimits, addDays, factor, describeAmount, defaultPortion, eachUnit, readCount, withUnits, unitOptions } from '../src/lib/calc.js';
 import { eveningAdvice, dayFacts, proteinIdeas, medicineChecks, avoided, afternoonCheck, suppDue } from '../src/lib/coach.js';
 import { scoreUsda, usdaToFood, normal, offToFood, searchMine, STARTER_FOODS, pieceFromServing } from '../src/lib/foods.js';
 import { readHevyFile, parseTime, fromApi, training, activityFromWorkouts, liftProgress } from '../src/lib/hevy.js';
@@ -71,6 +71,16 @@ describe('portions and totals', () => {
     const { limits } = computeTargets(man, { weightKg: 85 }).meta; const t = (n) => dayTotals({ ...day(E({ name: 'Tuna', serving: { label: 's' }, n: { kcal: 100, b3: 10 } }, 1)), supps: { a: { n, qty: 1 } } }); const over = (n) => overLimits(t(n), limits).map((x) => x.key);
     expect(t({ b3n: 100 }).total.b3).toBe(110); expect(t({ b3n: 100 }).total.b3n).toBe(100); expect(t({}).total.b3).toBe(10);
     expect(over({ b3n: 100 })).toEqual([]); expect(over({ b3n: 600 })).toEqual(['b3n']); expect(over({ b3: 100 })).toEqual(['b3']); expect(over({ b3: 20, b3n: 100 })).toEqual([]);
+  });
+  it('shows which foods and supplements a nutrient came from', () => {
+    const orange = { name: 'Orange', serving: { label: 'orange', g: 130 }, n: { kcal: 60, vc: 70, b3: 0.4 } }; const kiwi = { name: 'Kiwi', serving: { label: 'kiwi', g: 70 }, n: { kcal: 40, vc: 60 } };
+    const d = { ...day(E(diesel, 2, 'breakfast'), E(orange, 1, 'snack'), E(kiwi, 2, 'lunch'), E({ name: 'Rice', serving: { label: 's' }, n: { kcal: 200, vc: 0 } }, 1)), supps: { a: { name: 'Vitamin C', n: { vc: 250 }, qty: 1 }, b: { name: 'B100', n: { b3n: 100 }, qty: 1 } } };
+    const s = nutrientSources(d, 'vc');
+    expect(s.rows.map((r) => [r.name, r.value])).toEqual([['Vitamin C', 250], ['Kiwi', 120], ['Orange', 70]]);
+    expect(s.total).toBe(dayTotals(d).total.vc); expect(s.rows[0].kind).toBe('supp'); expect(s.rows[1].meal).toBe('lunch'); expect(s.rows[1].amount).toBe('2 kiwis');
+    expect(s.missing.map((m) => m.name)).toEqual([diesel.name]); expect(s.rows.reduce((a, r) => a + r.share, 0)).toBeCloseTo(1, 6);
+    const b3 = nutrientSources(d, 'b3'); expect(b3.total).toBeCloseTo(dayTotals(d).total.b3, 6); expect(b3.rows[0].name).toBe('B100');
+    expect(nutrientSources(undefined, 'vc')).toEqual({ rows: [], missing: [], total: 0 });
   });
   it('knows when an every-second-day supplement is due', () => {
     const s = { id: 's', daily: true, every: 2 }; const days = { '2026-01-10': { supps: { s: {} } } };

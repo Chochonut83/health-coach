@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Field, Icon, Notice, Num, Sheet, useApp } from './ui.jsx';
 import Portion from './Portion.jsx';
-import { addDays, dayKey, dayTotals, describeAmount, itemNutrients, keyToDate, overLimits, sum, weighInDue, weeklyChange } from '../lib/calc.js';
+import { addDays, dayKey, dayTotals, describeAmount, nutrientSources, itemNutrients, keyToDate, overLimits, sum, weighInDue, weeklyChange } from '../lib/calc.js';
 import { GROUPS, NUTRIENTS, VISIBLE_KEYS, fmt } from '../lib/nutrients.js';
 import { MEALS, afternoonCheck, factsFor, mealForHour, suppDue } from '../lib/coach.js';
 import { newId } from '../lib/store.js';
@@ -93,16 +93,31 @@ function SaveMeal({ label, list, onClose }) {
     <Field label="Meal name"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Workday breakfast" /></Field></Sheet>;
 }
 
+const MEAL_LABEL = Object.fromEntries(MEALS);
+const pctText = (x) => (x >= 0.995 ? 'all' : x < 0.01 ? 'under 1%' : `${Math.round(x * 100)}%`);
+/** The list under a nutrient once it's tapped: what gave it, largest first, and what doesn't list it. */
+function Sources({ day, k, id }) {
+  const s = nutrientSources(day, k); const d = NUTRIENTS[k]; const none = !s.rows.length;
+  return <div className="src" id={id}>
+    {none ? <p className="muted small">{s.missing.length ? `None of today’s foods list ${d.label.toLowerCase()}.` : `Nothing logged has any ${d.label.toLowerCase()}.`}</p>
+      : <ul>{s.rows.map((r) => <li key={`${r.kind}${r.id}`}><span className="src__main"><b>{r.name}</b><small>{[r.kind === 'supp' ? 'Supplement' : MEAL_LABEL[r.meal], r.amount].filter(Boolean).join(', ')}</small></span><span className="src__end">{fmt(k, r.value)}<small>{pctText(r.share)}</small></span></li>)}</ul>}
+    {s.missing.length && !d.supp ? <p className="muted small">No figure on the label for: {s.missing.map((m) => m.name.split(',')[0]).join(', ')}</p> : null}
+  </div>;
+}
+
 export function NutrientsSheet({ onClose }) {
-  const { st, date, targets } = useApp(); const t = dayTotals(st.days[date]); const overKeys = new Set(overLimits(t, targets.meta.limits).map((o) => o.key));
+  const { st, date, targets } = useApp(); const day = st.days[date]; const t = dayTotals(day); const overKeys = new Set(overLimits(t, targets.meta.limits).map((o) => o.key));
+  const [shown, setShown] = useState(null); const uid = useId();
+  const sections = [['macro', 'Calories and macros', ['kcal', 'p', 'c', 'f']], ...GROUPS.map(([g, title]) => [g, title, VISIBLE_KEYS.filter((k) => NUTRIENTS[k].group === g && (targets[k] || t.total[k] != null))])];
   return (
     <Sheet full title={`Nutrients, ${dateLabel(date).toLowerCase()}`} onClose={onClose}>
-      <p className="muted small">Labels leave out most vitamins. “Not listed” tells you how many foods had no figure, so a low bar may mean missing data and not a shortfall.</p>
-      {GROUPS.map(([g, title]) => { const keys = VISIBLE_KEYS.filter((k) => NUTRIENTS[k].group === g && (targets[k] || t.total[k] != null)); if (!keys.length) return null; return <section key={g} className="nut"><h3>{title}</h3>{keys.map((k) => {
-        const v = t.total[k]; const tg = targets[k]; const d = NUTRIENTS[k]; const miss = t.unknown[k]; const pct = tg ? Math.min(100, ((v || 0) / tg) * 100) : 0; const high = overKeys.has(k) || (d.limit && tg && v > tg);
-        return <div className="nut__row" key={k}><div className="nut__l"><span>{d.label}</span><b>{v == null ? 'Unknown' : fmt(k, v)}{tg ? <small> {d.limit ? 'limit' : 'of'} {fmt(k, tg)}</small> : null}</b></div>
-          {tg ? <div className="bar"><i className={high ? 'hi' : d.limit ? 'lim' : 'ok'} style={{ width: `${pct}%` }} /></div> : null}
-          {high || (miss && !d.supp) ? <small className="muted">{[high && 'Over the limit', miss && !d.supp && `Not listed on ${miss} of ${t.count} foods`].filter(Boolean).join('. ')}</small> : null}</div>; })}</section>; })}
+      <p className="muted small">Tap any nutrient to see which foods and supplements it came from. Labels leave out most vitamins, so a low bar may mean missing data and not a shortfall.</p>
+      {sections.map(([g, title, keys]) => { if (!keys.length) return null; return <section key={g} className="nut"><h3>{title}</h3>{keys.map((k) => {
+        const v = t.total[k]; const tg = targets[k]; const d = NUTRIENTS[k]; const miss = t.unknown[k]; const pct = tg ? Math.min(100, ((v || 0) / tg) * 100) : 0; const high = overKeys.has(k) || (d.limit && tg && v > tg); const on = shown === k; const sid = `${uid}${k}`;
+        return <div className={on ? 'nut__row on' : 'nut__row'} key={k}><button className="nut__tap" aria-expanded={on} aria-controls={on ? sid : undefined} onClick={() => setShown(on ? null : k)}><span className="nut__l"><span>{d.label}<Icon name="down" size={16} className="nut__chev" /></span><b>{v == null ? 'Unknown' : fmt(k, v)}{tg ? <small> {d.limit ? 'limit' : 'of'} {fmt(k, tg)}</small> : null}</b></span>
+          {tg ? <span className="bar"><i className={high ? 'hi' : d.limit ? 'lim' : 'ok'} style={{ width: `${pct}%` }} /></span> : null}
+          {high || (miss && !d.supp && g !== 'macro') ? <small className="muted">{[high && 'Over the limit', miss && !d.supp && g !== 'macro' && `Not listed on ${miss} of ${t.count} foods`].filter(Boolean).join('. ')}</small> : null}</button>
+          {on ? <Sources day={day} k={k} id={sid} /> : null}</div>; })}</section>; })}
       <p className="muted small">Targets are the Dietary Reference Intakes used by Health Canada for your age and sex.</p>
     </Sheet>
   );
