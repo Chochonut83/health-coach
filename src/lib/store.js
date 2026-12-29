@@ -7,6 +7,8 @@
 //   users/{uid}/phone/{date}    steps, sleep and cardio from Samsung Health
 //   users/{uid}/private/samsung { key }   the drop box name; messages wait in the Realtime Database until read here
 //   users/{uid}/private/hevy    { key }   the owner's Hevy key; never exported or sent to the AI
+//   users/{uid}/private/calendar { key }   the drop box name for the desktop dashboard's calendar
+//   users/{uid}/private/agenda|records     { data, at }   calendar events and best lifts, for the desktop dashboard; never sent to the AI
 //   app/owner                   { uid }   set once by the first sign-in; nobody else can get in after that
 import { firebaseConfig, appCheckSiteKey } from '../config.js';
 import { addDays, dayKey } from './calc.js';
@@ -95,12 +97,17 @@ async function firebaseStore() {
     },
     getSecret: async (n) => (await F.getDoc(sub(uid, 'private', n))).data()?.key || '',
     setSecret: (n, key) => go(key ? F.setDoc(sub(uid, 'private', n), { key }) : F.deleteDoc(sub(uid, 'private', n))),
+    // Small private notes, kept apart from what the coach reads.
+    getNote: async (n) => (await F.getDoc(sub(uid, 'private', n))).data() || null,
+    putNote: (n, data) => go(data ? F.setDoc(sub(uid, 'private', n), data) : F.deleteDoc(sub(uid, 'private', n))),
+    watchNote: (n, cb) => F.onSnapshot(sub(uid, 'private', n), (s) => cb(s.data() || null), onError),
     async exportAll() {
       const out = { exportedAt: new Date().toISOString(), profile: (await F.getDoc(F.doc(db, 'users', uid))).data()?.profile || {} };
       for (const c of ['days', ...COLLECTIONS]) out[c] = (await F.getDocs(sub(uid, c))).docs.map((d) => ({ id: d.id, ...d.data() }));
       return out;
     },
     async wipe() {
+      const k = await this.getSecret('calendar'); if (k) await this.closeInbox(k); // or the calendar script would keep sending
       for (const c of ['days', 'private', ...COLLECTIONS]) {
         const docs = (await F.getDocs(sub(uid, c))).docs;
         for (let i = 0; i < docs.length; i += 400) { const b = F.writeBatch(db); docs.slice(i, i + 400).forEach((d) => b.delete(d.ref)); await b.commit(); }
@@ -119,7 +126,7 @@ function merge(a, b) {
 }
 function localStore() {
   const KEY = 'health-coach-demo';
-  let st = empty(); let cb = () => {}; let user = null; let authCb = () => {};
+  let st = empty(); let cb = () => {}; let user = null; let authCb = () => {}; const notes = {};
   try { const r = JSON.parse(localStorage.getItem(KEY)); if (r) { st = { ...st, ...r.st }; user = r.user; } } catch { /* start fresh */ }
   const save = () => { st = { ...st }; try { localStorage.setItem(KEY, JSON.stringify({ st, user })); } catch { /* storage full or blocked */ } cb(st); };
   return {
@@ -138,6 +145,9 @@ function localStore() {
     async readInbox(key, use) { const m = window.__inbox || []; window.__inbox = []; if (m.length) await use(m); return m.length; },
     async getSecret(n) { return localStorage.getItem(`${KEY}-${n}`) || ''; },
     setSecret(n, k) { if (k) localStorage.setItem(`${KEY}-${n}`, k); else localStorage.removeItem(`${KEY}-${n}`); },
+    async getNote(n) { try { return JSON.parse(localStorage.getItem(`${KEY}-note-${n}`)); } catch { return null; } },
+    putNote(n, data) { if (data) localStorage.setItem(`${KEY}-note-${n}`, JSON.stringify(data)); else localStorage.removeItem(`${KEY}-note-${n}`); notes[n]?.(data || null); },
+    watchNote(n, f) { notes[n] = f; this.getNote(n).then(f); return () => { delete notes[n]; }; },
     remove(c, id) { st[c] = st[c].filter((x) => x.id !== id); save(); },
     async exportAll() { return { exportedAt: new Date().toISOString(), ...st }; },
     async wipe() { st = empty(); save(); },

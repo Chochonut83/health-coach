@@ -33,7 +33,8 @@ This repository holds code only. Everything personal (food, weight, workouts, pr
 npm install
 npm run dev            # needs localhost in Firebase's authorized domains
 npm test               # calculations, coaching, food lookup, Hevy import
-npm run test:screens   # walks the app at phone size, with AI and network faked
+npm run test:screens   # walks the phone app and the desktop dashboard, with AI and network faked
+npm run test:desktop   # only the dashboard, at eight monitor sizes
 ```
 
 Food data: USDA National Nutrient Database for Standard Reference, Release 28 (public domain). Packaged foods: [Open Food Facts](https://openfoodfacts.org), Open Database Licence.
@@ -44,3 +45,12 @@ Web apps can't read Samsung Health. The HC Webhook Android app reads it through 
 
 - Rules are in `database.rules.json` (publish them in the Firebase console, Realtime Database, Rules). Anyone holding the key can add a message. Only the paired account can read or delete.
 - `src/lib/samsung.js` decides what counts. Hevy wins: overlapping sessions, and weight training on a Hevy day, are left out.
+
+## Desktop dashboard
+
+`/desktop/` is a second page for PCs: today's food, last night's sleep, steps, the latest workout with PRs, weather and calendar over a mountain scene. It reads the same data as the phone app and can be installed as its own window.
+
+- **PRs**: a lift that beats every earlier day's best estimated strength (weight and reps together). The app keeps 120 days, so the dashboard reads the whole Hevy history every 90 days and saves only the best of each exercise, in `users/{uid}/private/records`.
+- **Calendar**: a Google Apps Script in the owner's account (`calendarScript` in `src/lib/desk.js`) posts two weeks of events to `inbox/<48 hex key>`, the same kind of drop box Samsung Health uses. The dashboard moves them to `users/{uid}/private/agenda` and empties the box. No rule changes are needed.
+- **Weather**: Open-Meteo, no key. Only the chosen city's coordinates are sent, rounded to two decimals.
+- **Images** in `public/desktop/` were rendered for this app. The shoe is adapted from the Materials Variants Shoe model by Shopify, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and the avocado from a CC0 model, both in the Khronos glTF sample assets. The moon uses a map from the three.js examples.

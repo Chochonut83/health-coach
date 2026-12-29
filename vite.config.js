@@ -2,16 +2,24 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+// The PWA plugin adds the phone app's manifest to every page. The desktop page has its own.
+const ownManifest = { name: 'desktop-manifest', enforce: 'post', transformIndexHtml: { order: 'post', handler: (html, c) => (c.path.includes('/desktop/') ? html.replace(/<link rel="manifest" href="[^"]*manifest\.webmanifest"[^>]*>/, '') : html) } };
+
 export default defineConfig(({ mode }) => ({
   base: process.env.BASE_PATH || '/',
-  build: { outDir: mode === 'demo' ? 'dist-demo' : 'dist', chunkSizeWarningLimit: 900 },
+  build: { outDir: mode === 'demo' ? 'dist-demo' : 'dist', chunkSizeWarningLimit: 900, rollupOptions: { input: { main: 'index.html', desktop: 'desktop/index.html' } } },
   plugins: [react(), VitePWA({
     registerType: 'autoUpdate',
     includeAssets: ['icons/*.png'],
     workbox: {
-      globIgnores: ['share-sw.js'], globPatterns: ['**/*.{js,css,html,woff2,wasm,json}', 'icons/*.png'],
+      globIgnores: ['share-sw.js', 'assets/desktop-*', 'assets/sofia-*', 'desktop/**'], globPatterns: ['**/*.{js,css,html,woff2,wasm,json}', 'icons/*.png'],
       maximumFileSizeToCacheInBytes: 5e6,
       importScripts: ['share-sw.js'],
+      // The desktop dashboard is left out of what the phone downloads. A PC saves its parts the first time it opens.
+      navigateFallbackDenylist: [/\/desktop\//],
+      runtimeCaching: [
+        { urlPattern: ({ url, sameOrigin, request }) => sameOrigin && request.mode === 'navigate' && url.pathname.includes('/desktop/'), handler: 'NetworkFirst', options: { cacheName: 'health-coach-desktop-page', networkTimeoutSeconds: 5 } },
+        { urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/desktop\/.+\.(jpg|webp)$|\/assets\/(desktop|sofia)-/.test(url.pathname), handler: 'StaleWhileRevalidate', options: { cacheName: 'health-coach-desktop', expiration: { maxEntries: 40 } } }],
       cacheId: 'health-coach', cleanupOutdatedCaches: true, clientsClaim: true, skipWaiting: true,
     },
     manifest: {
@@ -24,5 +32,5 @@ export default defineConfig(({ mode }) => ({
         { src: `icons/icon-${s}.png`, sizes: `${s}x${s}`, type: 'image/png', purpose: 'any' },
         { src: `icons/maskable-${s}.png`, sizes: `${s}x${s}`, type: 'image/png', purpose: 'maskable' }]),
     },
-  })],
+  }), ownManifest],
 }));

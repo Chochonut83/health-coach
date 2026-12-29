@@ -12,8 +12,8 @@ import { SuppForm } from './components/FoodForm.jsx';
 import { LB, computeTargets, dayKey, weighInDue, weightTrend } from './lib/calc.js';
 import { STARTER_FOODS, loadFoods } from './lib/foods.js';
 import { isConfigured, storeReady } from './lib/store.js';
+import { AUTH_MSG } from './lib/authmsg.js';
 
-const AUTH_MSG = { 'auth/popup-closed-by-user': 'Sign-in was closed before it finished.', 'auth/cancelled-popup-request': '', 'auth/popup-blocked': 'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.', 'auth/network-request-failed': 'No connection. Check your internet and try again.', 'auth/unauthorized-domain': 'This web address isn’t on the Firebase list of authorized domains yet.', 'auth/operation-not-allowed': 'Google sign-in isn’t turned on in Firebase yet.', 'auth/admin-restricted-operation': 'This app is private and isn’t accepting new accounts.' };
 
 function Welcome({ store, denied, problem, onRetry }) {
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');

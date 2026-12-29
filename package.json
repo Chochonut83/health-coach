@@ -9,11 +9,13 @@
     "preview": "vite preview",
     "test": "vitest run",
     "build:demo": "vite build --mode demo",
-    "test:screens": "npm run build:demo && node tests/e2e.mjs"
+    "test:screens": "npm run build:demo && node tests/e2e.mjs && node tests/desktop.mjs",
+    "test:desktop": "npm run build:demo && node tests/desktop.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",
     "@fontsource-variable/figtree": "^5.3.1",
+    "@fontsource-variable/sofia-sans-extra-condensed": "^6.0.0",
     "barcode-detector": "^3.2.6",
     "firebase": "^13.5.1",
     "react": "^19.3.1",

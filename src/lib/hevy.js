@@ -63,9 +63,9 @@ export function fromApi(w) {
   return summarise({ title: w.title, start: new Date(w.start_time), end: w.end_time ? new Date(w.end_time) : null, exercises: (w.exercises || []).map((e) => ({ name: e.title, sets: (e.sets || []).map((s) => ({ type: s.type, kg: s.weight_kg, reps: s.reps, sec: s.duration_seconds, meters: s.distance_meters })) })) });
 }
 /** Newest first, stopping once a whole page is already saved or older than `since`. */
-export async function fetchHevy(key, { known = new Set(), since } = {}) {
+export async function fetchHevy(key, { known = new Set(), since, pages = 20 } = {}) {
   const out = [];
-  for (let page = 1; page <= 20; page += 1) {
+  for (let page = 1; page <= pages; page += 1) {
     let r; try { r = await fetch(`${API}?page=${page}&pageSize=10`, { headers: { 'api-key': key, accept: 'application/json' } }); } catch { throw friendly('Couldn’t reach Hevy. Check your connection and try again.'); }
     if (r.status === 401 || r.status === 403) throw Object.assign(friendly('Hevy didn’t accept that key. Copy it again from hevy.com, Settings, Developer. It needs an active Hevy Pro plan.'), { badKey: true });
     if (r.status === 404) break;
