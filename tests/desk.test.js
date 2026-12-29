@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bestLifts, bestSet, calendarScript, deskDay, eventsOn, monthGrid, nextEvent, readCalendar, readPlaces, readWeather, trainingDay } from '../src/lib/desk.js';
+import { bestLifts, bestSet, calendarScript, deskDay, eventsOn, monthGrid, nextEvent, finishedTasks, readCalendar, readPlaces, readWeather, tasksOn, trainingDay } from '../src/lib/desk.js';
 import { LB } from '../src/lib/calc.js';
 
 const T = '2026-12-29';
@@ -46,7 +46,7 @@ describe('desktop: calendar', () => {
   const msg = (timestamp, events) => ({ timestamp, app_version: 'calendar-1', events });
   it('keeps the newest message and drops anything malformed', () => {
     const r = readCalendar([msg(2, [{ title: 'New', start: 5, end: 6 }, { title: 'bad', start: 'x' }, null, { from: '2026-12-31', to: '2027-01-01' }]), msg(1, [{ title: 'Old', start: 5, end: 6 }]), { app_version: '1', steps: [] }]);
-    expect(r).toEqual({ at: 2, events: [{ title: 'New', start: 5, end: 6 }, { title: 'Busy', from: '2026-12-31', to: '2027-01-01' }] }); expect(readCalendar([{ steps: [] }])).toBe(null);
+    expect(r).toEqual({ at: 2, events: [{ title: 'New', start: 5, end: 6 }, { title: 'Busy', from: '2026-12-31', to: '2027-01-01' }], tasks: [] }); expect(readCalendar([{ steps: [] }])).toBe(null);
   });
   const ev = [{ title: 'Dentist', start: at(T, 15), end: at(T, 16) }, { title: 'Trip', from: '2026-12-28', to: '2026-12-30' }, { title: 'Bills', from: '2026-12-31', to: '2027-01-01' }, { title: 'Late', start: at('2026-12-28', 23), end: at(T, 0) }];
   it('puts events on the right days', () => { expect(eventsOn(ev, T).map((e) => e.title)).toEqual(['Trip', 'Dentist']); expect(eventsOn(ev, '2026-12-30')).toEqual([]); expect(eventsOn(ev, '2026-12-28').map((e) => e.title)).toEqual(['Trip', 'Late']); });
@@ -59,9 +59,17 @@ describe('desktop: calendar', () => {
     const g = { ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: () => triggers.pop(), newTrigger: () => ({ timeBased: () => ({ everyMinutes: (n) => ({ create: () => { made = n; triggers.push(1); } }) }) }) }, PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) }, Session: { getScriptTimeZone: () => 'America/Toronto' }, Utilities: { formatDate: (x) => x.toLocaleDateString('en-CA'), computeDigest: (_, s) => s, base64Encode: (s) => s, DigestAlgorithm: {}, Charset: {} }, CalendarApp: { GuestStatus: { NO: 'NO' }, getAllCalendars: () => [cal, { isSelected: () => false }] }, UrlFetchApp: { fetch: (u, o) => { if (status === 200) sent.push(JSON.parse(o.payload)); return { getResponseCode: () => status }; } } };
     const s = new Function(...Object.keys(g), `${code}; return { start, send };`)(...Object.values(g));
     s.start(); s.send(); expect(sent.length).toBe(1); expect(made).toBe(15); expect(readCalendar(sent).events.length).toBe(2); expect(eventsOn(readCalendar(sent).events, '2026-12-31').length).toBe(1);
+    const T2 = { Tasklists: { list: () => ({ items: [{ id: 'l' }] }) }, Tasks: { list: () => ({ items: [{ title: 'Renew plates', due: '2026-12-29T00:00:00.000Z' }, { title: 'Someday' }] }) } };
+    new Function(...Object.keys(g), 'Tasks', `${code}; return send;`)(...Object.values(g), T2)(); expect(readCalendar(sent).tasks).toEqual([{ title: 'Renew plates', due: T }]); sent.pop();
     title = 'Moved'; s.send(); expect(sent.length).toBe(2); title = 'Again'; status = 401; expect(() => s.send()).toThrow(); expect(triggers.length).toBe(0);
     expect(code).not.toMatch(/create(AllDay)?Event|setTitle|deleteEvent/);
   });
+});
+
+describe('desktop: tasks', () => {
+  const list = { a: { title: 'Stretch', daily: true, done: '2026-12-28', at: 1 }, b: { title: 'Call bank', done: '', at: 2 }, c: { title: 'Old', done: '2026-12-28', at: 3 }, d: { title: 'Laundry', done: T, at: 4 } };
+  it('daily ones come back, unfinished ones carry over, finished ones clear overnight', () => { expect(tasksOn(list, [], T).map((t) => [t.title, t.done])).toEqual([['Stretch', false], ['Call bank', false], ['Laundry', true]]); expect(finishedTasks(list, T)).toEqual(['c']); });
+  it('adds Google Tasks that are due or late', () => { expect(tasksOn({}, [{ title: 'Late', due: '2026-12-20' }, { title: 'Later', due: '2027-01-02' }], T).map((t) => t.title)).toEqual(['Late']); });
 });
 
 describe('desktop: weather', () => {

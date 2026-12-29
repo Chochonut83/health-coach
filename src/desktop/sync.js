@@ -1,9 +1,10 @@
 // Everything the dashboard keeps up to date by itself while it stays open all day.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dayKey, daysBetween } from '../lib/calc.js';
-import { bestLifts, readCalendar, readWeather, weatherUrl } from '../lib/desk.js';
+import { bestLifts, finishedTasks, readCalendar, readWeather, weatherUrl } from '../lib/desk.js';
 import { fetchHevy } from '../lib/hevy.js';
 import { newKey } from '../lib/samsung.js';
+import { newId } from '../lib/store.js';
 
 const MIN = 60000;
 /** Runs now, then on a timer, and again when the PC wakes up or comes back online. */
@@ -72,6 +73,16 @@ export function useRecords({ ready, st, store }) {
     try { const key = await store.getSecret('hevy'); if (key) store.putNote('records', { built: today, best: bestLifts(await fetchHevy(key, { pages: 300 }), today) }); } catch { /* Hevy is busy or offline: next hour */ } finally { busy.current = false; }
   }, [ready, on, rec === undefined, rec?.built]);
   return { best: rec?.best || null, full: !!rec?.built };
+}
+
+/** The task list, shared by all your PCs. Finished one-time tasks clear the next day. */
+export function useTasks({ store, today }) {
+  const [list, setList] = useState({}); useEffect(() => store.watchNote('tasks', (n) => setList(n?.list || {})), [store]);
+  useEffect(() => { finishedTasks(list, today).forEach((id) => store.patchNote('tasks', id, null)); }, [list, today]);
+  return {
+    list, add: (title, daily) => store.patchNote('tasks', newId(), { title: title.trim().slice(0, 140), daily, done: '', at: Date.now() }),
+    tick: (t) => store.patchNote('tasks', t.id, { done: t.done ? '' : today }), remove: (id) => store.patchNote('tasks', id, null),
+  };
 }
 
 /** A page left open for days picks up new versions overnight. */

@@ -8,7 +8,7 @@
 //   users/{uid}/private/samsung { key }   the drop box name; messages wait in the Realtime Database until read here
 //   users/{uid}/private/hevy    { key }   the owner's Hevy key; never exported or sent to the AI
 //   users/{uid}/private/calendar { key }   the drop box name for the desktop dashboard's calendar
-//   users/{uid}/private/agenda|records     { data, at }   calendar events and best lifts, for the desktop dashboard; never sent to the AI
+//   users/{uid}/private/agenda|records|tasks   calendar events, best lifts and the task list, for the desktop dashboard; never sent to the AI
 //   app/owner                   { uid }   set once by the first sign-in; nobody else can get in after that
 import { firebaseConfig, appCheckSiteKey } from '../config.js';
 import { addDays, dayKey } from './calc.js';
@@ -100,10 +100,13 @@ async function firebaseStore() {
     // Small private notes, kept apart from what the coach reads.
     getNote: async (n) => (await F.getDoc(sub(uid, 'private', n))).data() || null,
     putNote: (n, data) => go(data ? F.setDoc(sub(uid, 'private', n), data) : F.deleteDoc(sub(uid, 'private', n))),
+    /** One entry of a note's list, so two PCs can change different ones at the same time. Null removes it. */
+    patchNote: (n, id, v) => go(F.setDoc(sub(uid, 'private', n), { list: { [id]: v || F.deleteField() } }, { merge: true })),
     watchNote: (n, cb) => F.onSnapshot(sub(uid, 'private', n), (s) => cb(s.data() || null), onError),
     async exportAll() {
       const out = { exportedAt: new Date().toISOString(), profile: (await F.getDoc(F.doc(db, 'users', uid))).data()?.profile || {} };
       for (const c of ['days', ...COLLECTIONS]) out[c] = (await F.getDocs(sub(uid, c))).docs.map((d) => ({ id: d.id, ...d.data() }));
+      out.tasks = Object.values((await F.getDoc(sub(uid, 'private', 'tasks'))).data()?.list || {});
       return out;
     },
     async wipe() {
@@ -147,6 +150,7 @@ function localStore() {
     setSecret(n, k) { if (k) localStorage.setItem(`${KEY}-${n}`, k); else localStorage.removeItem(`${KEY}-${n}`); },
     async getNote(n) { try { return JSON.parse(localStorage.getItem(`${KEY}-note-${n}`)); } catch { return null; } },
     putNote(n, data) { if (data) localStorage.setItem(`${KEY}-note-${n}`, JSON.stringify(data)); else localStorage.removeItem(`${KEY}-note-${n}`); notes[n]?.(data || null); },
+    async patchNote(n, id, v) { const list = { ...(await this.getNote(n))?.list }; if (v) list[id] = { ...list[id], ...v }; else delete list[id]; this.putNote(n, { list }); },
     watchNote(n, f) { notes[n] = f; this.getNote(n).then(f); return () => { delete notes[n]; }; },
     remove(c, id) { st[c] = st[c].filter((x) => x.id !== id); save(); },
     async exportAll() { return { exportedAt: new Date().toISOString(), ...st }; },

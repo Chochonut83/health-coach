@@ -11,7 +11,7 @@ export default function Settings({ store, st, calendar, hevy, samsung, records, 
     <div className="settings__top"><h2 id="h-set">Settings</h2><button onClick={onClose}>Close</button></div>
     <Place desk={desk} store={store} />
     <Calendar calendar={calendar} />
-    <section><h3>Privacy</h3><label className="check"><input type="checkbox" checked={!!desk.hideNames} onChange={(e) => store.setProfile({ desk: { hideNames: e.target.checked } })} />Hide event names, for when others can see your screen</label></section>
+    <section><h3>Privacy</h3><label className="check"><input type="checkbox" checked={!!desk.hideNames} onChange={(e) => store.setProfile({ desk: { hideNames: e.target.checked } })} />Hide event and task names, for when others can see your screen</label></section>
     <section><h3>Your data</h3><p>Hevy: {link(st.profile.hevy?.on, st.profile.hevy?.at, hevy.error, 'not connected')}</p><p>Samsung Health: {link(st.profile.samsung?.on, st.profile.samsung?.at, samsung.error, 'not connected')}</p>
       <p className="soft">{records.full ? 'PRs are checked against your whole Hevy history.' : 'PRs are checked against the last 4 months until your full Hevy history has been read.'}</p>
       <p className="soft">Food, Hevy and Samsung Health are set up in the main app. Changes to these settings show on all your PCs.</p>
@@ -46,6 +46,7 @@ function Calendar({ calendar }) {
           <li><button className="btn btn--main" disabled={!url} onClick={copy}>Copy the script</button></li>
           <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noreferrer">a new Google script</a>, signed in to the account that has your calendar.</li>
           <li>Delete what’s there, paste, and press Ctrl+S to save.</li>
+          <li>Only if you use Google Tasks: press + beside Services on the left, choose Google Tasks API, then Add. Tasks with a date show on their day.</li>
           <li>Check that the box beside Debug says <b>start</b>, then press <b>Run</b>.</li>
           <li>Google asks for permission. Because you made this script yourself, it warns that it isn’t verified: choose Advanced, then Go to your project. The wording covers editing too, but this script never changes anything.</li>
           <li><button className="btn" disabled={busy} onClick={() => run(async () => { setMsg((await calendar.check()) ? 'Got it. Your calendar is here.' : 'Nothing has arrived yet. Run the script, then check again.'); })}>Check now</button></li></ol>

@@ -82,7 +82,8 @@ export function readCalendar(messages) {
       if (e?.from && /^\d{4}-\d\d-\d\d$/.test(e.from) && /^\d{4}-\d\d-\d\d$/.test(e.to)) return { title, from: e.from, to: e.to };
       return Number(e?.start) > 0 && Number(e?.end) >= Number(e.start) ? { title, start: Number(e.start), end: Number(e.end) } : null;
     }).filter(Boolean);
-    out = { at, events };
+    const tasks = (Array.isArray(m.tasks) ? m.tasks : []).slice(0, 100).filter((t) => t?.title && /^\d{4}-\d\d-\d\d$/.test(t.due)).map((t) => ({ title: String(t.title).trim().slice(0, 140), due: t.due }));
+    out = { at, events, tasks };
   }
   return out;
 }
@@ -96,9 +97,20 @@ export function nextEvent(events, day) {
   for (let i = 1; i <= 13; i += 1) { const d = addDays(day, i); const e = eventsOn(events, d)[0]; if (e) return { ...e, day: d }; }
   return null;
 }
+// ---------------------------------------------------------------- tasks
+/**
+ * What's on the list today: your own first, then Google Tasks that are due or late, then what's done.
+ * A daily task comes back unticked each morning. Others stay until they're done, then clear overnight.
+ */
+export function tasksOn(list, google, today) {
+  const mine = Object.entries(list || {}).filter(([, t]) => t?.title && (t.daily || !t.done || t.done >= today)).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).map(([id, t]) => ({ id, title: t.title, daily: !!t.daily, done: t.done === today }));
+  return [...mine, ...(google || []).filter((t) => t.due <= today).map((t) => ({ google: true, title: t.title, done: false }))].sort((a, b) => a.done - b.done);
+}
+export const finishedTasks = (list, today) => Object.entries(list || {}).filter(([, t]) => !t?.daily && t?.done && t.done < today).map(([id]) => id);
+
 /** The script that runs in the owner's own Google account and sends two weeks of events to the private link. */
 export const calendarScript = (url) => `// Sends your next two weeks of Google Calendar events to Health Coach.
-// It only reads your calendar. Keep it to yourself: the link below is private.
+// It only reads your calendar, and Google Tasks if you added that service. Keep it to yourself: the link below is private.
 const LINK = '${url}';
 
 function start() {
@@ -123,13 +135,21 @@ function send() {
         : { title: e.getTitle(), start: e.getStartTime().getTime(), end: e.getEndTime().getTime() });
     });
   });
+  const tasks = [];
+  if (typeof Tasks !== 'undefined') {
+    (Tasks.Tasklists.list({ maxResults: 20 }).items || []).forEach((l) => {
+      (Tasks.Tasks.list(l.id, { showCompleted: false, maxResults: 100 }).items || []).forEach((t) => {
+        if (t.title && t.due) tasks.push({ title: t.title, due: t.due.slice(0, 10) });
+      });
+    });
+  }
   const list = events.slice(0, ${MAX_EVENTS});
   // Nothing is sent unless something changed, or a new day began.
-  const mark = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, day(now) + JSON.stringify(list), Utilities.Charset.UTF_8));
+  const mark = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, day(now) + JSON.stringify([list, tasks]), Utilities.Charset.UTF_8));
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty('last') === mark) return;
   const r = UrlFetchApp.fetch(LINK, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    payload: JSON.stringify({ timestamp: now.getTime(), app_version: 'calendar-1', events: list }) });
+    payload: JSON.stringify({ timestamp: now.getTime(), app_version: 'calendar-1', events: list, tasks: tasks }) });
   if (r.getResponseCode() === 401 || r.getResponseCode() === 403) { // disconnected in Health Coach
     ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
     throw new Error('Health Coach turned this link off. Copy a new script from the dashboard settings.');
