@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AUTH_MSG } from '../lib/authmsg.js';
 import { computeTargets, dayKey, keyToDate, weightTrend } from '../lib/calc.js';
-import { calendarSpan, deskDay, eventsOn, monthGrid, nextEvent, readCode, shiftMonth, short, tasksOn, trainingDay } from '../lib/desk.js';
+import { calendarSpan, dayItems, deskDay, monthGrid, nextEvent, plainEvents, readCode, shiftMonth, short, taskList, trainingDay } from '../lib/desk.js';
 import { hm } from '../lib/samsung.js';
 import { isConfigured, storeReady } from '../lib/store.js';
 import { useHevySync } from '../components/Hevy.jsx';
@@ -83,8 +83,8 @@ function Door({ acct, setup }) {
 // ---------------------------------------------------------------- the board
 function Board({ store, st, targets, now, today, weather, onPreview, motion, setMotion }) {
   const hevy = useHevySync({ ready: true, st, store }); const samsung = useSamsungSync({ ready: true, st, store }); useKeepSyncing({ hevy, samsung, st });
-  const desk = st.profile.desk || {}; const calendar = useCalendar({ ready: true, st, store }); const records = useRecords({ ready: true, st, store });
-  const tasks = useTasks({ store, today }); const [settings, setSettings] = useState(false); useNightlyRefresh(settings);
+  const desk = st.profile.desk || {}; const calendar = useCalendar({ ready: true, st, store }); const tasks = useTasks({ store, note: calendar.note, today }); const records = useRecords({ ready: true, st, store });
+  const [settings, setSettings] = useState(false); useNightlyRefresh(settings);
   const d = useMemo(() => deskDay({ st, today, targets }), [st, today, targets]);
   const lift = useMemo(() => trainingDay(st.workouts, today, st.profile.units || 'lb', records.best), [st.workouts, today, st.profile.units, records.best]);
   return <>
@@ -93,7 +93,7 @@ function Board({ store, st, targets, now, today, weather, onPreview, motion, set
         : !desk.place ? <button className="quiet" onClick={() => setSettings(true)}>Add your city for the weather</button> : null}</header>
     <main className="board">
       <Food food={d.food} /><Sleep sleep={d.sleep} linked={!!st.profile.samsung?.on} /><Steps steps={d.steps} linked={!!st.profile.samsung?.on} />
-      <Workout lift={lift} today={today} linked={!!st.profile.hevy?.on} /><Agenda calendar={calendar} tasks={tasks} hide={!!desk.hideNames} today={today} onSetup={() => setSettings(true)} />
+      <Workout lift={lift} today={today} linked={!!st.profile.hevy?.on} /><Tasks tasks={tasks} hide={!!desk.hideNames} /><Agenda calendar={calendar} hide={!!desk.hideNames} now={now} today={today} onSetup={() => setSettings(true)} />
     </main>
     <Tools onSettings={() => setSettings(true)} />
     {settings ? <Settings store={store} st={st} calendar={calendar} hevy={hevy} samsung={samsung} records={records} motion={motion} setMotion={setMotion} onPreview={(x) => { onPreview(x); setSettings(false); }} onClose={() => setSettings(false)} /> : null}
@@ -135,29 +135,38 @@ function Workout({ lift, today, linked }) {
 }
 
 /** Click a day to see it. It goes back to today by itself after a few quiet minutes, or at midnight. */
-function Agenda({ calendar, tasks, hide, today, onSetup }) {
-  const [day, setDay] = useState(today); const [month, setMonth] = useState(today); const note = calendar.note; const events = note?.events || []; const span = calendarSpan(note, today); const isToday = day === today;
+function Agenda({ calendar, hide, now, today, onSetup }) {
+  const [day, setDay] = useState(today); const [month, setMonth] = useState(today); const note = calendar.note; const span = calendarSpan(note, today); const isToday = day === today;
   const home = () => { setDay(today); setMonth(today); }; useEffect(home, [today]);
   useEffect(() => { if (isToday && month.slice(0, 7) === today.slice(0, 7)) return undefined; let t; const wait = () => { clearTimeout(t); t = setTimeout(home, 4 * 60000); }; wait(); window.addEventListener('pointermove', wait); return () => { clearTimeout(t); window.removeEventListener('pointermove', wait); }; }, [day, month, today]);
-  const busy = useMemo(() => new Set(monthGrid(month).filter((k) => k && k !== today && (eventsOn(events, k).length || (note?.tasks || []).some((t) => t.due === k)))), [note, month, today]);
-  const list = tasksOn({ events, tasks: note?.tasks, typed: tasks.typed, ticks: tasks.ticks }, day, today); const left = list.filter((t) => !t.done).length; const next = isToday && !left ? nextEvent(events, today) : null;
-  const name = (e) => (hide ? (e.kind && e.kind !== 'event' ? 'Task' : 'Busy') : e.title); const label = (t) => (t.kind === 'event' ? (t.from ? 'All day' : t.start < keyToDate(day).setHours(0, 0, 0, 0) ? 'From earlier' : time(t.start)) : t.late ? 'Late' : '');
+  const busy = useMemo(() => new Set(monthGrid(month).filter((k) => k && k !== today && dayItems(note, k).length)), [note, month, today]);
+  const list = dayItems(note, day); const over = (e) => !!e.end && e.end <= now.getTime(); const next = isToday && list.every(over) ? nextEvent(plainEvents(note), today) : null;
+  const name = (e) => (!hide ? e.title : e.due ? 'Task' : 'Busy'); const label = (e) => (e.due ? 'Task' : e.from ? 'All day' : e.start < keyToDate(day).setHours(0, 0, 0, 0) ? 'Earlier' : time(e.start));
   const long = (k) => keyToDate(k).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }); const edge = (n) => { const k = shiftMonth(month, n); return Math.abs((keyToDate(k) - keyToDate(shiftMonth(today, 0))) / 86400000) > 400; };
   const known = day >= span.from && day <= span.to; const other = month.slice(0, 4) !== today.slice(0, 4);
   return <section className="card glass agenda" aria-labelledby="h-month">
-    <div className="agenda__nav"><h2 id="h-month" aria-live="polite">{keyToDate(month).toLocaleDateString('en-US', { month: 'long', ...(other ? { year: 'numeric' } : {}) })}</h2>{isToday && month.slice(0, 7) === today.slice(0, 7) ? null : <button className="agenda__home" onClick={home}>Today</button>}
+    <div className="agenda__nav"><h2 id="h-month" aria-live="polite">{keyToDate(month).toLocaleDateString('en-US', { month: 'long', ...(other ? { month: 'short', year: 'numeric' } : {}) })}</h2>{isToday && month.slice(0, 7) === today.slice(0, 7) ? null : <button className="agenda__home" onClick={home}>Today</button>}
       <button aria-label="Previous month" disabled={edge(-1)} onClick={() => setMonth(shiftMonth(month, -1))}><Arrow /></button><button aria-label="Next month" disabled={edge(1)} onClick={() => setMonth(shiftMonth(month, 1))}><Arrow right /></button></div>
     <div className="month">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((x, i) => <span key={i} className="month__d" aria-hidden="true">{x}</span>)}
       {monthGrid(month).map((k, i) => (k ? <button key={k} aria-label={`${long(k)}${busy.has(k) ? ', something planned' : ''}`} aria-current={k === today ? 'date' : undefined} aria-pressed={k === day} className={k < today ? 'soft' : ''} onClick={() => setDay(k)}>{Number(k.slice(8))}{busy.has(k) ? <i /> : null}</button> : <span key={i} />))}</div>
-    <div className="agenda__top"><h3 id="h-tasks">{isToday ? 'Today’s tasks' : keyToDate(day).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</h3>{list.length ? <small>{list.length - left} of {list.length} done</small> : null}</div>
-    <div className="agenda__list" tabIndex={0} role="group" aria-labelledby="h-tasks">
-      {list.length ? <ul className="tasks">{list.map((t) => <li key={t.id} className={t.done ? 'is-done' : ''}><label><input type="checkbox" checked={t.done} onChange={() => tasks.tick(t, day)} /><span>{name(t)}</span>{label(t) ? <small>{label(t)}</small> : null}</label>
-        {t.kind === 'typed' ? <button aria-label={`Remove ${name(t)}`} onClick={() => tasks.remove(t.id)}>×</button> : null}</li>)}</ul> : null}
+    <h3 id="h-day" className="agenda__top">{isToday ? 'Today' : keyToDate(day).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</h3>
+    <div className="agenda__list" tabIndex={0} role="group" aria-labelledby="h-day">
+      {list.length ? <ul className="events">{list.map((e, i) => <li key={i} className={isToday && over(e) ? 'is-over' : ''}><small>{label(e)}</small><span title={hide ? undefined : e.title}>{name(e)}</span></li>)}</ul> : null}
       {!calendar.on ? <button className="quiet" onClick={onSetup}>Connect Google Calendar</button> : !note ? <p className="none">Waiting for your calendar</p>
         : list.length ? null : isToday ? <p>Nothing in your calendar today</p> : known ? <p className="none">Nothing planned</p> : span.full ? <p className="none">Too far away to show</p> : <><p className="none">Not loaded. Your calendar script sends only two weeks.</p><button className="quiet" onClick={onSetup}>Update the script</button></>}
-      {next ? <button className="agenda__next" onClick={() => { setDay(next.day); setMonth(next.day); }}>Next: {keyToDate(next.day).toLocaleDateString('en-CA', { weekday: 'long' })}{next.from ? '' : ` ${time(next.start)}`}, {name(next)}</button> : null}</div></section>;
+      {next ? <button className="agenda__next" onClick={() => { setDay(next.day); setMonth(next.day); }}>Next: {keyToDate(next.day).toLocaleDateString('en-CA', { weekday: 'long' })}, {name(next)}</button> : null}</div></section>;
 }
 const Arrow = ({ right }) => <svg viewBox="0 0 20 20" aria-hidden="true"><path d={right ? 'm8 5 5 5-5 5' : 'm12 5-5 5 5 5'} /></svg>;
+
+/** Your own list. Ticking crosses a task out and brings up its garbage can; only that deletes it. */
+function Tasks({ tasks, hide }) {
+  const [text, setText] = useState(''); const list = taskList(tasks.list); const done = list.filter((t) => t.done).length; const name = (t) => (hide ? 'Task' : t.title);
+  const add = (e) => { e.preventDefault(); if (!text.trim()) return; tasks.add(text); setText(''); };
+  return <section className="card glass todo" aria-labelledby="h-tasks"><div className="card__top"><h2 id="h-tasks">Tasks</h2>{list.length ? <small>{done} of {list.length} done</small> : null}</div>
+    <form onSubmit={add}><input aria-label="Add a task" placeholder="Add a task" maxLength={140} value={text} onChange={(e) => setText(e.target.value)} /><button aria-label="Add"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button></form>
+    <div className="todo__list" tabIndex={0} role="group" aria-labelledby="h-tasks">{list.length ? <ul className="tasks">{list.map((t) => <li key={t.id} className={t.done ? 'is-done' : ''}><label><input type="checkbox" checked={t.done} onChange={() => tasks.tick(t)} /><span>{name(t)}</span></label>
+      {t.done ? <button aria-label={`Delete ${name(t)}`} title="Delete for good" onClick={() => tasks.remove(t.id)}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.500 5.500h13M8 5.500V3.500h4v2M5 5.500l.8 11h8.400l.8-11M8.300 8.500v5M11.700 8.500v5" /></svg></button> : null}</li>)}</ul> : <p className="none">Nothing on your list</p>}</div></section>;
+}
 
 /** Buttons fade away when the mouse has been still for a few seconds, along with the pointer in full screen. */
 function Tools({ onSettings }) {

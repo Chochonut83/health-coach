@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bestLifts, bestSet, calendarScript, calendarSpan, deskDay, eventsOn, monthGrid, nextEvent, finishedTasks, oldTicks, readCalendar, readCode, readPlaces, readWeather, shiftMonth, tasksOn, tickId, trainingDay, wallpaperCode } from '../src/lib/desk.js';
+import { bestLifts, bestSet, calendarScript, calendarSpan, dayItems, deskDay, eventsOn, monthGrid, nextEvent, oldMarkers, readCalendar, readCode, readPlaces, readWeather, shiftMonth, taskList, tasksToAdd, trainingDay, wallpaperCode } from '../src/lib/desk.js';
 import { LB } from '../src/lib/calc.js';
 
 const T = '2026-12-29';
@@ -66,20 +66,18 @@ describe('desktop: calendar', () => {
   });
 });
 
-describe('desktop: tasks', () => {
-  const at = (h) => Date.parse(`${T}T${h}:00:00`); const events = [{ title: 'Dentist', start: at('15'), end: at('16') }, { title: 'Trip', from: T, to: '2026-12-30' }, { title: 'Gym', start: at('09'), end: at('10') }]; const tasks = [{ title: 'Late', due: '2026-12-20' }, { title: 'Later', due: '2027-01-02' }];
-  it('today’s calendar is the list, with Google Tasks that are due or late', () => { expect(tasksOn({ events, tasks }, T).map((t) => t.title)).toEqual(['Trip', 'Gym', 'Dentist', 'Late']); });
-  it('a tick holds for one day, survives a calendar update, and moves the item down', () => {
-    const id = tasksOn({ events }, T).find((t) => t.title === 'Trip').id; const ticks = { [id]: { day: T } }; expect(tasksOn({ events: [...events].reverse(), ticks }, T).map((t) => [t.title, t.done])).toEqual([['Gym', false], ['Dentist', false], ['Trip', true]]);
-    expect(tickId(T, tasks[0])).not.toBe(tickId('2026-12-30', tasks[0])); expect(oldTicks(ticks, T)).toEqual([]); expect(oldTicks(ticks, '2027-02-20')).toEqual([]); expect(oldTicks(ticks, '2027-03-15')).toEqual([id]);
-  });
-  it('another day shows its own events, tasks due that day and nothing typed', () => {
-    const typed = { a: { title: 'Stretch', daily: true, at: 1 } }; expect(tasksOn({ events, tasks, typed }, '2027-01-02', T).map((t) => t.title)).toEqual(['Later']); expect(tasksOn({ events, tasks, typed }, '2026-12-20', T).map((t) => [t.title, t.late])).toEqual([['Late', true]]); expect(tasksOn({ events, typed }, '2026-12-30', T)).toEqual([]);
-  });
+describe('desktop: one day and the task list', () => {
+  const at = (h) => Date.parse(`${T}T${h}:00:00`); const note = { events: [{ title: 'Dentist', start: at('15'), end: at('16') }, { title: 'Trip', from: T, to: '2026-12-30' }, { title: 'Gym', start: at('09'), end: at('10') }], tasks: [{ title: 'Plates', due: T }, { title: 'Later', due: '2027-01-02' }] };
+  it('shows a day as the calendar has it', () => { expect(dayItems(note, T).map((t) => t.title)).toEqual(['Trip', 'Gym', 'Dentist', 'Plates']); expect(dayItems(note, '2027-01-02').map((t) => t.title)).toEqual(['Later']); expect(dayItems(null, T)).toEqual([]); });
   it('knows which days it has, and steps through months', () => {
     expect(calendarSpan({ from: '2026-11-01', to: '2027-02-28' }, T)).toEqual({ from: '2026-11-01', to: '2027-02-28', full: true }); expect(calendarSpan({ at: 1 }, T)).toEqual({ from: T, to: '2027-01-11', full: false }); expect([shiftMonth(T, 1), shiftMonth('2026-01-31', 1), shiftMonth('2026-01-15', -1)]).toEqual(['2027-01-01', '2026-02-01', '2025-12-01']);
   });
-  it('keeps tasks typed before', () => { const typed = { a: { title: 'Stretch', daily: true, done: '2026-12-28', at: 1 }, c: { title: 'Old', done: '2026-12-28', at: 3 } }; expect(tasksOn({ typed }, T).map((t) => [t.title, t.done])).toEqual([['Stretch', false]]); expect(finishedTasks(typed, T)).toEqual(['c']); });
+  it('“Task:” entries join the list once, on their day, and stay out of the calendar', () => {
+    const n = { events: [{ title: 'Task: Buy milk', from: T, to: '2026-12-30' }, { title: 'task:Call bank', start: at('15'), end: at('16') }, { title: 'Task: Friday thing', from: '2027-01-01', to: '2027-01-02' }, { title: 'Task:', from: T, to: '2026-12-30' }, { title: 'Task force meeting', start: at('10'), end: at('11') }] };
+    const add = tasksToAdd(n, {}, T); expect(add.map((t) => t.title)).toEqual(['Buy milk', 'Call bank']); expect(dayItems(n, T).map((e) => e.title)).toEqual(['Task:', 'Task force meeting']);
+    const gone = { [add[0].id]: { title: '', gone: T }, [add[1].id]: { title: 'Call bank', done: T } }; expect(tasksToAdd(n, gone, T)).toEqual([]); expect(taskList(gone).map((t) => t.title)).toEqual(['Call bank']); expect(tasksToAdd(n, gone, '2027-01-01').map((t) => t.title)).toEqual(['Friday thing']); expect(oldMarkers(gone, T)).toEqual([]); expect(oldMarkers(gone, '2027-09-01')).toEqual([add[0].id]);
+  });
+  it('finished tasks go to the bottom and never leave by themselves', () => { expect(taskList({ a: { title: 'Old', done: '2025-01-01', at: 1 }, b: { title: 'Second', done: '', at: 3 }, c: { title: 'First', done: '', at: 2 }, d: null }).map((t) => [t.title, t.done])).toEqual([['First', false], ['Second', false], ['Old', true]]); });
 });
 
 describe('desktop: wallpaper link', () => {

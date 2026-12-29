@@ -1,9 +1,10 @@
 // Everything the dashboard keeps up to date by itself while it stays open all day.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dayKey, daysBetween } from '../lib/calc.js';
-import { bestLifts, finishedTasks, oldTicks, readCalendar, readWeather, weatherUrl } from '../lib/desk.js';
+import { bestLifts, oldMarkers, readCalendar, readWeather, tasksToAdd, weatherUrl } from '../lib/desk.js';
 import { fetchHevy } from '../lib/hevy.js';
 import { newKey } from '../lib/samsung.js';
+import { newId } from '../lib/store.js';
 
 const MIN = 60000;
 /** Runs now, then on a timer, and again when the PC wakes up or comes back online. */
@@ -74,15 +75,15 @@ export function useRecords({ ready, st, store }) {
   return { best: rec?.best || null, full: !!rec?.built };
 }
 
-/** What's been ticked today, shared by all your PCs. Ticks stay here: nothing is sent back to Google. */
-export function useTasks({ store, today }) {
-  const [typed, setTyped] = useState({}); const [ticks, setTicks] = useState({});
-  useEffect(() => store.watchNote('tasks', (n) => setTyped(n?.list || {})), [store]); useEffect(() => store.watchNote('ticks', (n) => setTicks(n?.list || {})), [store]);
-  useEffect(() => { finishedTasks(typed, today).forEach((id) => store.patchNote('tasks', id, null)); }, [typed, today]);
-  useEffect(() => { oldTicks(ticks, today).forEach((id) => store.patchNote('ticks', id, null)); }, [ticks, today]);
+/** The typed task list, shared by all your PCs. A task goes only when its garbage can is clicked. */
+export function useTasks({ store, note, today }) {
+  const [list, setList] = useState(null); useEffect(() => store.watchNote('tasks', (n) => setList(n?.list || {})), [store]);
+  useEffect(() => { // "Task: ..." entries from the calendar, once the saved list is known
+    if (!list) return; tasksToAdd(note, list, today).forEach((t, i) => store.patchNote('tasks', t.id, { title: t.title, done: '', at: Date.now() + i })); oldMarkers(list, today).forEach((id) => store.patchNote('tasks', id, null));
+  }, [list, note, today]);
   return {
-    typed, ticks, remove: (id) => store.patchNote('tasks', id, null),
-    tick: (t, day) => (t.kind === 'typed' ? store.patchNote('tasks', t.id, { done: t.done ? '' : today }) : store.patchNote('ticks', t.id, t.done ? null : { day })),
+    list: list || {}, add: (title) => store.patchNote('tasks', newId(), { title: title.trim().slice(0, 140), done: '', at: Date.now() }),
+    tick: (t) => store.patchNote('tasks', t.id, { done: t.done ? '' : dayKey() }), remove: (id) => store.patchNote('tasks', id, id.startsWith('g') ? { title: '', done: '', gone: today } : null),
   };
 }
 

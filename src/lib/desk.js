@@ -101,26 +101,22 @@ export function nextEvent(events, day) {
   for (let i = 1; i <= 13; i += 1) { const d = addDays(day, i); const e = eventsOn(events, d)[0]; if (e) return { ...e, day: d }; }
   return null;
 }
-// ---------------------------------------------------------------- today's tasks
-/** A short, safe name for one item on one day, so a tick finds it again after the next calendar update. */
-export function tickId(day, x) {
-  let h = 5381; for (const c of `${x.title}|${x.start || x.from || x.due}`) h = ((h * 33) ^ c.codePointAt(0)) >>> 0;
-  return `t${day.replace(/-/g, '')}${h.toString(36)}`;
-}
+// ---------------------------------------------------------------- one day, and the task list
+/** One day as Google Calendar has it: all-day events, then by time, then Google Tasks due that day. */
+const TASK = /^\s*task\s*:\s*(?=\S)/i;
+export const plainEvents = (note) => (note?.events || []).filter((e) => !TASK.test(e.title));
 /**
- * One day's calendar as a list to tick off: all-day events, then by time, then Google Tasks due that day. Today also
- * has the late ones.
- * `typed` holds tasks typed on the dashboard before the list came from the calendar. They stay until removed.
+ * Calendar entries titled "Task: ..." belong on the task list. That's how Claude adds one, since it can write to the
+ * owner's calendar but not here. Each joins once, on its day, and leaves a marker when deleted so it can't come back.
  */
-export function tasksOn({ events = [], tasks = [], typed = {}, ticks = {} }, day, today = day) {
-  const google = [...eventsOn(events, day).map((e) => ({ title: e.title, start: e.start, from: e.from, kind: 'event' })), ...tasks.filter((t) => (day === today ? t.due <= today : t.due === day)).map((t) => ({ title: t.title, due: t.due, kind: 'task', late: t.due < today }))]
-    .map((x) => { const id = tickId(day, x); return { ...x, id, done: !!ticks[id] }; });
-  const own = day !== today ? [] : Object.entries(typed).filter(([, t]) => t?.title && (t.daily || !t.done || t.done >= today)).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).map(([id, t]) => ({ id, title: t.title, kind: 'typed', done: t.done === today }));
-  return [...google, ...own].sort((a, b) => a.done - b.done);
+export function tasksToAdd(note, list, today) {
+  const id = (e) => { let h = 5381; for (const c of `${e.title}|${e.from || e.start}`) h = ((h * 33) ^ c.codePointAt(0)) >>> 0; return `g${h.toString(36)}`; };
+  return (note?.events || []).filter((e) => TASK.test(e.title) && (e.from || dayKey(new Date(e.start))) <= today).map((e) => ({ id: id(e), title: e.title.replace(TASK, '').trim() })).filter((t) => !list[t.id]);
 }
-export const finishedTasks = (typed, today) => Object.entries(typed || {}).filter(([, t]) => !t?.daily && t?.done && t.done < today).map(([id]) => id);
-/** Ticks are kept as long as the calendar shows the day they belong to. */
-export const oldTicks = (ticks, today) => Object.entries(ticks || {}).filter(([, t]) => !(t?.day >= addDays(today, -62))).map(([id]) => id);
+export const oldMarkers = (list, today) => Object.entries(list || {}).filter(([, t]) => t && !t.title && t.gone && t.gone < addDays(today, -150)).map(([id]) => id);
+export const dayItems = (note, day) => [...eventsOn(plainEvents(note), day), ...(note?.tasks || []).filter((t) => t.due === day)];
+/** Tasks typed on the dashboard: open ones first, each group in the order they were added. Only the owner deletes them. */
+export const taskList = (list) => Object.entries(list || {}).filter(([, t]) => t?.title).map(([id, t]) => ({ id, title: t.title, done: !!t.done, at: t.at || 0 })).sort((a, b) => a.done - b.done || a.at - b.at);
 
 /** The script that runs in the owner's own Google account and sends events to the private link. */
 export const calendarScript = (url) => `// Sends your Google Calendar events to Health Coach: last month, this month and the next two.
