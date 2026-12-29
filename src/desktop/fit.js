@@ -10,3 +10,8 @@ export function applyFit() {
 }
 export function saveSize(n) { try { localStorage.setItem(KEY, String(n)); } catch { /* private mode */ } applyFit(); }
 export function useFit() { useEffect(() => { applyFit(); window.addEventListener('resize', applyFit); return () => window.removeEventListener('resize', applyFit); }, []); }
+
+/** Falling rain and snow, on or off for this PC. */
+const STILL = 'hc-desk-still';
+export const readMotion = () => { try { return localStorage.getItem(STILL) !== '1'; } catch { return true; } };
+export function saveMotion(on) { try { if (on) localStorage.removeItem(STILL); else localStorage.setItem(STILL, '1'); } catch { /* private mode */ } }

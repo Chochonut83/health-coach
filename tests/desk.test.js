@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bestLifts, bestSet, calendarScript, deskDay, eventsOn, monthGrid, nextEvent, finishedTasks, oldTicks, readCalendar, readCode, readPlaces, readWeather, tasksOn, tickId, trainingDay, wallpaperCode } from '../src/lib/desk.js';
+import { bestLifts, bestSet, calendarScript, calendarSpan, deskDay, eventsOn, monthGrid, nextEvent, finishedTasks, oldTicks, readCalendar, readCode, readPlaces, readWeather, shiftMonth, tasksOn, tickId, trainingDay, wallpaperCode } from '../src/lib/desk.js';
 import { LB } from '../src/lib/calc.js';
 
 const T = '2026-12-29';
@@ -58,7 +58,7 @@ describe('desktop: calendar', () => {
     let status = 200;
     const g = { ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: () => triggers.pop(), newTrigger: () => ({ timeBased: () => ({ everyMinutes: (n) => ({ create: () => { made = n; triggers.push(1); } }) }) }) }, PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) }, Session: { getScriptTimeZone: () => 'America/Toronto' }, Utilities: { formatDate: (x) => x.toLocaleDateString('en-CA'), computeDigest: (_, s) => s, base64Encode: (s) => s, DigestAlgorithm: {}, Charset: {} }, CalendarApp: { GuestStatus: { NO: 'NO' }, getAllCalendars: () => [cal, { isSelected: () => false }] }, UrlFetchApp: { fetch: (u, o) => { if (status === 200) sent.push(JSON.parse(o.payload)); return { getResponseCode: () => status }; } } };
     const s = new Function(...Object.keys(g), `${code}; return { start, send };`)(...Object.values(g));
-    s.start(); s.send(); expect(sent.length).toBe(1); expect(made).toBe(15); expect(readCalendar(sent).events.length).toBe(2); expect(eventsOn(readCalendar(sent).events, '2026-12-31').length).toBe(1);
+    s.start(); s.send(); expect(sent.length).toBe(1); expect(made).toBe(15); expect(readCalendar(sent).events.length).toBe(2); const nowD = new Date(); expect(readCalendar(sent).from).toBe(new Date(nowD.getFullYear(), nowD.getMonth() - 1, 1).toLocaleDateString('en-CA')); expect(readCalendar(sent).to).toBe(new Date(nowD.getFullYear(), nowD.getMonth() + 3, 0).toLocaleDateString('en-CA')); expect(eventsOn(readCalendar(sent).events, '2026-12-31').length).toBe(1);
     const T2 = { Tasklists: { list: () => ({ items: [{ id: 'l' }] }) }, Tasks: { list: () => ({ items: [{ title: 'Renew plates', due: '2026-12-29T00:00:00.000Z' }, { title: 'Someday' }] }) } };
     new Function(...Object.keys(g), 'Tasks', `${code}; return send;`)(...Object.values(g), T2)(); expect(readCalendar(sent).tasks).toEqual([{ title: 'Renew plates', due: T }]); sent.pop();
     title = 'Moved'; s.send(); expect(sent.length).toBe(2); title = 'Again'; status = 401; expect(() => s.send()).toThrow(); expect(triggers.length).toBe(0);
@@ -71,7 +71,13 @@ describe('desktop: tasks', () => {
   it('today’s calendar is the list, with Google Tasks that are due or late', () => { expect(tasksOn({ events, tasks }, T).map((t) => t.title)).toEqual(['Trip', 'Gym', 'Dentist', 'Late']); });
   it('a tick holds for one day, survives a calendar update, and moves the item down', () => {
     const id = tasksOn({ events }, T).find((t) => t.title === 'Trip').id; const ticks = { [id]: { day: T } }; expect(tasksOn({ events: [...events].reverse(), ticks }, T).map((t) => [t.title, t.done])).toEqual([['Gym', false], ['Dentist', false], ['Trip', true]]);
-    expect(tickId(T, tasks[0])).not.toBe(tickId('2026-12-30', tasks[0])); expect(oldTicks(ticks, T)).toEqual([]); expect(oldTicks(ticks, '2026-12-30')).toEqual([id]);
+    expect(tickId(T, tasks[0])).not.toBe(tickId('2026-12-30', tasks[0])); expect(oldTicks(ticks, T)).toEqual([]); expect(oldTicks(ticks, '2027-02-20')).toEqual([]); expect(oldTicks(ticks, '2027-03-15')).toEqual([id]);
+  });
+  it('another day shows its own events, tasks due that day and nothing typed', () => {
+    const typed = { a: { title: 'Stretch', daily: true, at: 1 } }; expect(tasksOn({ events, tasks, typed }, '2027-01-02', T).map((t) => t.title)).toEqual(['Later']); expect(tasksOn({ events, tasks, typed }, '2026-12-20', T).map((t) => [t.title, t.late])).toEqual([['Late', true]]); expect(tasksOn({ events, typed }, '2026-12-30', T)).toEqual([]);
+  });
+  it('knows which days it has, and steps through months', () => {
+    expect(calendarSpan({ from: '2026-11-01', to: '2027-02-28' }, T)).toEqual({ from: '2026-11-01', to: '2027-02-28', full: true }); expect(calendarSpan({ at: 1 }, T)).toEqual({ from: T, to: '2027-01-11', full: false }); expect([shiftMonth(T, 1), shiftMonth('2026-01-31', 1), shiftMonth('2026-01-15', -1)]).toEqual(['2027-01-01', '2026-02-01', '2025-12-01']);
   });
   it('keeps tasks typed before', () => { const typed = { a: { title: 'Stretch', daily: true, done: '2026-12-28', at: 1 }, c: { title: 'Old', done: '2026-12-28', at: 3 } }; expect(tasksOn({ typed }, T).map((t) => [t.title, t.done])).toEqual([['Stretch', false]]); expect(finishedTasks(typed, T)).toEqual(['c']); });
 });
@@ -84,7 +90,11 @@ describe('desktop: wallpaper link', () => {
 });
 
 describe('desktop: weather', () => {
-  it('reads the current sky', () => { expect(readWeather({ current: { temperature_2m: -2.6, weather_code: 71, is_day: 1 }, daily: { temperature_2m_max: [-0.4], temperature_2m_min: [-9.2] } })).toEqual({ temp: '−3°', text: 'Light snow', icon: 'snow', range: 'High 0°, low −9°' }); });
+  it('reads the current sky', () => { expect(readWeather({ current: { temperature_2m: -2.6, weather_code: 71, is_day: 1 }, daily: { temperature_2m_max: [-0.4], temperature_2m_min: [-9.2] } })).toEqual({ temp: '−3°', text: 'Light snow', icon: 'snow', night: false, scene: 'snow', fall: 'snow', amount: 1, range: 'High 0°, low −9°' }); });
   it('shows a moon on a clear night, and nothing for a broken answer', () => { expect(readWeather({ current: { temperature_2m: 4, weather_code: 0, is_day: 0 } }).icon).toBe('moon'); expect(readWeather({})).toBe(null); });
+  it('picks a mountain for every kind of weather', () => {
+    const at = (weather_code, is_day = 1) => { const w = readWeather({ current: { temperature_2m: 1, weather_code, is_day } }); return [w.scene, w.fall, w.amount]; };
+    expect([at(0), at(2), at(3), at(45), at(51), at(63), at(65), at(95), at(73), at(75), at(0, 0), at(3, 0), at(73, 0)]).toEqual([['sunny', null, 0], ['sunny', null, 0], ['cloudy', null, 0], ['cloudy', null, 0], ['rain', 'rain', 1], ['rain', 'rain', 2], ['rain', 'rain', 3], ['rain', 'rain', 3], ['snow', 'snow', 2], ['snow', 'snow', 3], ['night', null, 0], ['cloudy', null, 0], ['snow', 'snow', 2]]);
+  });
   it('rounds the location before it is saved', () => { expect(readPlaces({ results: [{ name: 'Testville', admin1: 'Ontario', country: 'Canada', latitude: 45.12345, longitude: -75.98765 }] })).toEqual([{ name: 'Testville, Ontario, Canada', lat: 45.12, lon: -75.99 }]); });
 });

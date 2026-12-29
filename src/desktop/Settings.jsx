@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { calendarScript, placeUrl, readPlaces, wallpaperCode } from '../lib/desk.js';
 import { newKey } from '../lib/samsung.js';
-import { readSize, saveSize } from './fit.js';
+import { readSize, saveMotion, saveSize } from './fit.js';
 
 const when = (t) => new Date(t).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export default function Settings({ store, st, calendar, hevy, samsung, records, onClose }) {
+export default function Settings({ store, st, calendar, hevy, samsung, records, motion, setMotion, onPreview, onClose }) {
   const box = useRef(null); const desk = st.profile.desk || {};
   useEffect(() => { const d = box.current; d.showModal(); return () => d.close(); }, []);
   const link = (on, at, err, off) => (err ? err : on ? `Connected${at ? `, last checked ${when(at)}` : ''}` : off);
   return <dialog ref={box} className="settings" aria-labelledby="h-set" onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === box.current) onClose(); }}><div className="settings__in">
     <div className="settings__top"><h2 id="h-set">Settings</h2><button onClick={onClose}>Close</button></div>
     <Place desk={desk} store={store} />
+    <Look motion={motion} setMotion={setMotion} onPreview={onPreview} />
     <Calendar calendar={calendar} />
     <Wallpaper store={store} />
     <Size />
@@ -22,6 +23,12 @@ export default function Settings({ store, st, calendar, hevy, samsung, records, 
       <div className="line"><a className="btn" href={import.meta.env.BASE_URL} target="_blank" rel="noreferrer">Open Health Coach</a><button className="btn" onClick={() => store.signOut()}>Sign out on this PC</button></div></section>
     <p className="credits">Weather by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>. Shoe adapted from a 3D model by Shopify, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p>
   </div></dialog>;
+}
+
+const LOOKS = [['Sunny', { scene: 'sunny' }], ['Cloudy', { scene: 'cloudy' }], ['Rain', { scene: 'rain', fall: 'rain', amount: 2 }], ['Snow', { scene: 'snow', fall: 'snow', amount: 2 }], ['Clear night', { scene: 'night', night: true }], ['Snowy night', { scene: 'snow', fall: 'snow', amount: 2, night: true }]];
+function Look({ motion, setMotion, onPreview }) {
+  return <section><h3>Mountain weather</h3><p className="soft">The mountain follows the weather in your city. Try each look for 20 seconds:</p><div className="line">{LOOKS.map(([n, x]) => <button key={n} className="btn" onClick={() => onPreview(x)}>{n}</button>)}</div>
+    <label className="check"><input type="checkbox" checked={motion} onChange={(e) => { setMotion(e.target.checked); saveMotion(e.target.checked); }} />Falling rain and snow on this PC</label></section>;
 }
 
 function Place({ desk, store }) {
@@ -63,11 +70,12 @@ function Calendar({ calendar }) {
   useEffect(() => { if (calendar.on) calendar.link().then(setUrl).catch(() => {}); else setUrl(''); }, [calendar.on]);
   const run = async (f) => { setBusy(true); setMsg(''); try { await f(); } catch { setMsg('That didn’t work. Check your connection and try again.'); } finally { setBusy(false); } };
   const copy = async () => { try { await navigator.clipboard.writeText(calendarScript(url)); setMsg('Copied.'); } catch { setMsg('Your browser blocked copying. Select the text below and copy it.'); setSteps('text'); } };
-  const linked = !!calendar.note;
+  const linked = !!calendar.note; const old = linked && !calendar.note.from;
   return <section><h3>Google Calendar</h3>
-    {!calendar.on ? <><p>Your events and Google Tasks for today become your task list. A small script in your own Google account sends the next two weeks here every 15 minutes, so you never have to sign in again.</p>
+    {!calendar.on ? <><p>Your events and Google Tasks become your task list, and you can click other days. A small script in your own Google account checks every 15 minutes and sends last month, this month and the next two, so you never have to sign in again.</p>
       <p className="soft">It only reads. Each update waits on a Google server in the US until a PC picks it up, then sits with your other data in Montréal. The AI coach never sees it.</p><button className="btn btn--main" disabled={busy} onClick={() => run(async () => { setUrl(await calendar.connect()); setSteps(true); })}>Set up calendar</button></>
       : <>{linked ? <><p>Connected. Last change {when(calendar.note.at)}.</p><p className="soft">Ticking something off here doesn’t change it in Google. A Google task comes back the next day until you complete it there too.</p></> : null}{calendar.error ? <p className="bad">{calendar.error}</p> : null}
+        {old && !steps ? <p><b>Your script is an older one that sends only two weeks.</b> To click any day, open it at <a href="https://script.google.com/home" target="_blank" rel="noreferrer">script.google.com</a>, replace all of it with a new copy, save, and run <b>start</b> again. <button className="btn" disabled={!url} onClick={copy}>Copy the new script</button></p> : null}
         {steps || !linked ? <ol className="steps">
           <li><button className="btn btn--main" disabled={!url} onClick={copy}>Copy the script</button></li>
           <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noreferrer">a new Google script</a>, signed in to the account that has your calendar.</li>

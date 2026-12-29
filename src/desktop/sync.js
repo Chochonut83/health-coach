@@ -82,7 +82,7 @@ export function useTasks({ store, today }) {
   useEffect(() => { oldTicks(ticks, today).forEach((id) => store.patchNote('ticks', id, null)); }, [ticks, today]);
   return {
     typed, ticks, remove: (id) => store.patchNote('tasks', id, null),
-    tick: (t) => (t.kind === 'typed' ? store.patchNote('tasks', t.id, { done: t.done ? '' : today }) : store.patchNote('ticks', t.id, t.done ? null : { day: today })),
+    tick: (t, day) => (t.kind === 'typed' ? store.patchNote('tasks', t.id, { done: t.done ? '' : today }) : store.patchNote('ticks', t.id, t.done ? null : { day })),
   };
 }
 

@@ -70,8 +70,8 @@ export function monthGrid(today) {
 }
 
 // ---------------------------------------------------------------- calendar
-const MAX_EVENTS = 250;
-/** Newest valid message wins: each one holds the whole two weeks. Anything malformed is dropped. */
+const MAX_EVENTS = 600; const DATE = /^\d{4}-\d\d-\d\d$/;
+/** Newest valid message wins: each one holds everything from `from` to `to`. Anything malformed is dropped. */
 export function readCalendar(messages) {
   let out = null;
   for (const m of messages) {
@@ -82,8 +82,8 @@ export function readCalendar(messages) {
       if (e?.from && /^\d{4}-\d\d-\d\d$/.test(e.from) && /^\d{4}-\d\d-\d\d$/.test(e.to)) return { title, from: e.from, to: e.to };
       return Number(e?.start) > 0 && Number(e?.end) >= Number(e.start) ? { title, start: Number(e.start), end: Number(e.end) } : null;
     }).filter(Boolean);
-    const tasks = (Array.isArray(m.tasks) ? m.tasks : []).slice(0, 100).filter((t) => t?.title && /^\d{4}-\d\d-\d\d$/.test(t.due)).map((t) => ({ title: String(t.title).trim().slice(0, 140), due: t.due }));
-    out = { at, events, tasks };
+    const tasks = (Array.isArray(m.tasks) ? m.tasks : []).slice(0, 200).filter((t) => t?.title && /^\d{4}-\d\d-\d\d$/.test(t.due)).map((t) => ({ title: String(t.title).trim().slice(0, 140), due: t.due }));
+    out = { at, events, tasks, ...(DATE.test(m.from) && DATE.test(m.to) ? { from: m.from, to: m.to } : {}) };
   }
   return out;
 }
@@ -93,6 +93,10 @@ export function eventsOn(events, day) {
   return events.filter((e) => (e.from ? e.from <= day && day < e.to : e.start < b.getTime() && (e.end > a.getTime() || e.start >= a.getTime())))
     .sort((x, y) => (x.from ? 0 : x.start) - (y.from ? 0 : y.start));
 }
+/** The days the calendar covers. Scripts copied before dates could be clicked sent only two weeks. */
+export function calendarSpan(note, today) { return note?.from ? { from: note.from, to: note.to, full: true } : { from: today, to: addDays(today, 13), full: false }; }
+/** The first day of the month `n` months away. */
+export function shiftMonth(day, n) { const d = keyToDate(day); return dayKey(new Date(d.getFullYear(), d.getMonth() + n, 1, 12)); }
 export function nextEvent(events, day) {
   for (let i = 1; i <= 13; i += 1) { const d = addDays(day, i); const e = eventsOn(events, d)[0]; if (e) return { ...e, day: d }; }
   return null;
@@ -104,20 +108,22 @@ export function tickId(day, x) {
   return `t${day.replace(/-/g, '')}${h.toString(36)}`;
 }
 /**
- * Today's calendar as a list to tick off: all-day events, then by time, then Google Tasks that are due or late.
+ * One day's calendar as a list to tick off: all-day events, then by time, then Google Tasks due that day. Today also
+ * has the late ones.
  * `typed` holds tasks typed on the dashboard before the list came from the calendar. They stay until removed.
  */
-export function tasksOn({ events = [], tasks = [], typed = {}, ticks = {} }, today) {
-  const google = [...eventsOn(events, today).map((e) => ({ title: e.title, start: e.start, from: e.from, kind: 'event' })), ...tasks.filter((t) => t.due <= today).map((t) => ({ title: t.title, due: t.due, kind: 'task', late: t.due < today }))]
-    .map((x) => { const id = tickId(today, x); return { ...x, id, done: !!ticks[id] }; });
-  const own = Object.entries(typed).filter(([, t]) => t?.title && (t.daily || !t.done || t.done >= today)).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).map(([id, t]) => ({ id, title: t.title, kind: 'typed', done: t.done === today }));
+export function tasksOn({ events = [], tasks = [], typed = {}, ticks = {} }, day, today = day) {
+  const google = [...eventsOn(events, day).map((e) => ({ title: e.title, start: e.start, from: e.from, kind: 'event' })), ...tasks.filter((t) => (day === today ? t.due <= today : t.due === day)).map((t) => ({ title: t.title, due: t.due, kind: 'task', late: t.due < today }))]
+    .map((x) => { const id = tickId(day, x); return { ...x, id, done: !!ticks[id] }; });
+  const own = day !== today ? [] : Object.entries(typed).filter(([, t]) => t?.title && (t.daily || !t.done || t.done >= today)).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).map(([id, t]) => ({ id, title: t.title, kind: 'typed', done: t.done === today }));
   return [...google, ...own].sort((a, b) => a.done - b.done);
 }
 export const finishedTasks = (typed, today) => Object.entries(typed || {}).filter(([, t]) => !t?.daily && t?.done && t.done < today).map(([id]) => id);
-export const oldTicks = (ticks, today) => Object.entries(ticks || {}).filter(([, t]) => !(t?.day >= today)).map(([id]) => id);
+/** Ticks are kept as long as the calendar shows the day they belong to. */
+export const oldTicks = (ticks, today) => Object.entries(ticks || {}).filter(([, t]) => !(t?.day >= addDays(today, -62))).map(([id]) => id);
 
-/** The script that runs in the owner's own Google account and sends two weeks of events to the private link. */
-export const calendarScript = (url) => `// Sends your next two weeks of Google Calendar events to Health Coach.
+/** The script that runs in the owner's own Google account and sends events to the private link. */
+export const calendarScript = (url) => `// Sends your Google Calendar events to Health Coach: last month, this month and the next two.
 // It only reads your calendar and Google Tasks. Keep it to yourself: the link below is private.
 const LINK = '${url}';
 
@@ -130,8 +136,8 @@ function start() {
 
 function send() {
   const now = new Date();
-  const from = new Date(now.getTime() - 36 * 3600000);
-  const to = new Date(now.getTime() + 14 * 86400000);
+  const from = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const to = new Date(now.getFullYear(), now.getMonth() + 3, 1);
   const zone = Session.getScriptTimeZone();
   const day = (d) => Utilities.formatDate(d, zone, 'yyyy-MM-dd');
   const events = [];
@@ -151,13 +157,14 @@ function send() {
       });
     });
   }
-  const list = events.slice(0, ${MAX_EVENTS});
+  const near = (e) => Math.abs((e.start || new Date(e.from).getTime()) - now.getTime());
+  const list = events.sort((a, b) => near(a) - near(b)).slice(0, ${MAX_EVENTS});
   // Nothing is sent unless something changed, or a new day began.
   const mark = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, day(now) + JSON.stringify([list, tasks]), Utilities.Charset.UTF_8));
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty('last') === mark) return;
   const r = UrlFetchApp.fetch(LINK, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    payload: JSON.stringify({ timestamp: now.getTime(), app_version: 'calendar-1', events: list, tasks: tasks }) });
+    payload: JSON.stringify({ timestamp: now.getTime(), app_version: 'calendar-1', from: day(from), to: day(new Date(to.getTime() - 43200000)), events: list, tasks: tasks }) });
   if (r.getResponseCode() === 401 || r.getResponseCode() === 403) { // disconnected in Health Coach
     ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
     throw new Error('Health Coach turned this link off. Copy a new script from the dashboard settings.');
@@ -173,7 +180,8 @@ export const degrees = (n) => `${Math.round(n) < 0 ? '−' : ''}${Math.abs(Math.
 export function readWeather(d) {
   const c = d?.current; if (typeof c?.temperature_2m !== 'number') return null;
   const [, text, icon] = SKY.find(([codes]) => codes.includes(c.weather_code)) || [0, '', 'cloud']; const hi = d.daily?.temperature_2m_max?.[0]; const lo = d.daily?.temperature_2m_min?.[0];
-  return { temp: degrees(c.temperature_2m), text, icon: c.is_day === 0 && icon === 'sun' ? 'moon' : icon, range: typeof hi === 'number' && typeof lo === 'number' ? `High ${degrees(hi)}, low ${degrees(lo)}` : '' };
+  const night = c.is_day === 0; const fall = { rain: 'rain', storm: 'rain', snow: 'snow' }[icon] || null;
+  return { temp: degrees(c.temperature_2m), text, night, scene: fall || (['sun', 'part'].includes(icon) ? (night ? 'night' : 'sunny') : 'cloudy'), fall, amount: fall ? (/Heavy|Thunder/.test(text) ? 3 : /Light|Drizzle/.test(text) ? 1 : 2) : 0, icon: c.is_day === 0 && icon === 'sun' ? 'moon' : icon, range: typeof hi === 'number' && typeof lo === 'number' ? `High ${degrees(hi)}, low ${degrees(lo)}` : '' };
 }
 export const weatherUrl = ({ lat, lon }) => `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1`;
 export const placeUrl = (name) => `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=6&language=en&format=json`;
