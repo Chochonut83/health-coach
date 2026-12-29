@@ -18,12 +18,15 @@ const n0 = (n) => n.toLocaleString('en-CA');
 // ---------------------------------------------------------------- sign-in and data
 // A wallpaper app opens the page with its own sign-in after the #. Read once, then taken out of the address.
 const startCode = readCode(window.location.hash); if (/^#w=/.test(window.location.hash)) window.history.replaceState(null, '', window.location.pathname);
+let leaving = false; // the owner pressed sign out, so don't use the link to come straight back
+export const signOutHere = (store) => { leaving = true; return store.signOut(); };
 function useAccount() {
   const [linkErr, setLinkErr] = useState(startCode || !window.location.hash ? '' : AUTH_MSG['auth/invalid-credential']);
   const [store, setStore] = useState(null); const [user, setUser] = useState(undefined); const [gate, setGate] = useState(''); const [st, setSt] = useState(null); const [tries, setTries] = useState(0);
-  useEffect(() => { let un; storeReady.then((s) => { setStore(s); s.onError((e) => console.error(e)); let code = startCode; let t;
-    const enter = () => s.signInPassword(code.email, code.pw).then(() => { code = null; }).catch((e) => { if (e.code === 'auth/network-request-failed') { t = setTimeout(enter, 10000); return; } code = null; setLinkErr(AUTH_MSG[e.code] ?? 'The wallpaper link didn’t work. Make a new one in Settings, in Chrome or Edge.'); setUser(null); }); // the network can be late when a PC starts
-    const off = s.onAuth((u) => { setGate(''); setSt(null); if (!u && code) enter(); else setUser(u); }); un = () => { off(); clearTimeout(t); }; }); return () => un?.(); }, []);
+  useEffect(() => { let un; storeReady.then((s) => { setStore(s); s.onError((e) => console.error(e)); const code = startCode; let t; let refused = false;
+    const enter = () => s.signInPassword(code.email, code.pw).catch((e) => { if (e.code === 'auth/network-request-failed') { t = setTimeout(enter, 10000); return; } refused = true; setLinkErr(AUTH_MSG[e.code] ?? 'The wallpaper link didn’t work. Make a new one in Settings, in Chrome or Edge.'); setUser(null); }); // the network can be late when a PC starts
+    const off = s.onAuth((u) => { setGate(''); setSt(null); if (!u && code && !refused && !leaving) { setUser(undefined); enter(); } else setUser(u); }); // a sign-in that expires later is renewed from the link too
+    un = () => { off(); clearTimeout(t); }; }); return () => un?.(); }, []);
   // Asks for the data again each new day, so the 120 days it covers keep moving on a page that never closes.
   const now = useNow(); const day = dayKey(now);
   useEffect(() => {
@@ -41,7 +44,7 @@ export default function Desktop() {
     if (!st) return null; const w = weightTrend(st.weights).pop(); const a = [...st.assessments].filter((x) => x.bodyFat).sort((x, y) => (x.date < y.date ? 1 : -1))[0];
     return computeTargets(st.profile, { weightKg: w?.trend, bodyFat: a?.bodyFat ?? null });
   }, [st]);
-  const place = st?.profile?.desk?.place; const weather = useWeather(place); const [preview, setPreview] = useState(null); const sky = preview || weather; const [motion, setMotion] = useState(readMotion);
+  const live = useLive(store, st ? user : null); const place = st?.profile?.desk?.place; const weather = useWeather(place); const [preview, setPreview] = useState(null); const sky = preview || weather; const [motion, setMotion] = useState(readMotion);
   useEffect(() => { if (!preview) return undefined; const t = setTimeout(() => setPreview(null), 20000); return () => clearTimeout(t); }, [preview]);
   const ready = !!(st && targets && st.profile.setupAt);
   const waiting = !store || user === undefined || (user && !st && gate !== 'denied' && gate !== 'problem');
@@ -49,7 +52,7 @@ export default function Desktop() {
     <Scene now={now} sky={sky} />{sky?.fall && motion ? <Falling kind={sky.fall} amount={sky.amount} /> : null}
     {waiting ? <p className="desk__wait" role="status">Opening Health Coach</p>
       : !ready ? <Door acct={acct} setup={!!(user && st)} />
-        : <Board store={store} st={st} targets={targets} now={now} today={day} weather={weather} onPreview={setPreview} motion={motion} setMotion={setMotion} />}
+        : <Board store={store} st={st} targets={targets} now={now} today={day} weather={weather} live={live} onPreview={setPreview} motion={motion} setMotion={setMotion} />}
   </div>;
 }
 
@@ -73,7 +76,7 @@ function Door({ acct, setup }) {
   }
   return <main className="door glass"><h1>Health Coach</h1>
     {setup ? <><p>Finish setting up Health Coach first, then come back here.</p><a className="btn" href={import.meta.env.BASE_URL}>Open Health Coach</a></>
-      : gate === 'denied' ? <><p>This app belongs to someone else, so this account can’t open it.</p><button className="btn" onClick={() => store.signOut()}>Use another account</button></>
+      : gate === 'denied' ? <><p>This app belongs to someone else, so this account can’t open it.</p><button className="btn" onClick={() => signOutHere(store)}>Use another account</button></>
         : gate === 'problem' ? <><p>Couldn’t reach your data. Check your connection and try again.</p><button className="btn" onClick={retry}>Try again</button></>
           : <><p>Sign in with the same Google account you use on your phone.</p><button className="btn btn--main" disabled={busy} onClick={go}>{isConfigured ? 'Continue with Google' : 'Try it on this device'}</button>
             {blocked || linkErr ? <form onSubmit={useLink}><p>Using this as a wallpaper? Open this page in Chrome or Edge, then Settings, Wallpaper, and copy the link from there.</p><div><input aria-label="Wallpaper link" placeholder="Or paste it here" value={code} onChange={(e) => setCode(e.target.value)} /><button className="btn" disabled={busy}>Sign in</button></div></form> : null}</>}
@@ -81,14 +84,27 @@ function Door({ acct, setup }) {
 }
 
 // ---------------------------------------------------------------- the board
-function Board({ store, st, targets, now, today, weather, onPreview, motion, setMotion }) {
+/** Whether changes made on the phone are really arriving. Reconnects after sleep, after a pause, and when the network is back. */
+function useLive(store, user) {
+  const [live, setLive] = useState(true); const since = useRef(0); const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!store || !user) return undefined; const off = store.watchLive(user.uid, (ok) => { setLive(ok); since.current = ok ? 0 : since.current || Date.now(); if (ok) setLate(false); });
+    let last = Date.now(); let made = 0; const again = () => { if (navigator.onLine && Date.now() - made > 5000) { made = Date.now(); store.reconnect().catch(() => {}); } };
+    const t = setInterval(() => { const gap = Date.now() - last; last = Date.now(); if (gap > 60000) again(); else if (since.current && Date.now() - since.current > 45000) { setLate(true); if (Date.now() - made > 60000) again(); } }, 10000);
+    const wake = () => { if (document.visibilityState === 'visible' && Date.now() - last > 15000) again(); }; window.addEventListener('online', again); document.addEventListener('visibilitychange', wake); document.addEventListener('resume', again);
+    return () => { off(); clearInterval(t); window.removeEventListener('online', again); document.removeEventListener('visibilitychange', wake); document.removeEventListener('resume', again); };
+  }, [store, user]);
+  return !late || live;
+}
+
+function Board({ store, st, targets, now, today, weather, live, onPreview, motion, setMotion }) {
   const hevy = useHevySync({ ready: true, st, store }); const samsung = useSamsungSync({ ready: true, st, store }); useKeepSyncing({ hevy, samsung, st });
   const desk = st.profile.desk || {}; const calendar = useCalendar({ ready: true, st, store }); const tasks = useTasks({ store, note: calendar.note, today }); const records = useRecords({ ready: true, st, store });
   const [settings, setSettings] = useState(false); useNightlyRefresh(settings);
   const d = useMemo(() => deskDay({ st, today, targets }), [st, today, targets]);
   const lift = useMemo(() => trainingDay(st.workouts, today, st.profile.units || 'lb', records.best), [st.workouts, today, st.profile.units, records.best]);
   return <>
-    <header className="today"><div><h1>{now.toLocaleDateString('en-CA', { weekday: 'long' })}</h1><p>{now.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</p></div>
+    <header className="today"><div><h1>{now.toLocaleDateString('en-CA', { weekday: 'long' })}</h1><p>{now.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</p>{live ? null : <p className="today__late" role="status">Not live right now. Reconnecting.</p>}</div>
       {weather ? <div className="today__sky"><Sky name={weather.icon} /><div><b>{weather.temp}</b><p>{weather.text}</p></div>{weather.range ? <span className="sr">{weather.range}</span> : null}</div>
         : !desk.place ? <button className="quiet" onClick={() => setSettings(true)}>Add your city for the weather</button> : null}</header>
     <main className="board">
@@ -96,7 +112,7 @@ function Board({ store, st, targets, now, today, weather, onPreview, motion, set
       <Workout lift={lift} today={today} linked={!!st.profile.hevy?.on} /><Tasks tasks={tasks} hide={!!desk.hideNames} /><Agenda calendar={calendar} hide={!!desk.hideNames} now={now} today={today} onSetup={() => setSettings(true)} />
     </main>
     <Tools onSettings={() => setSettings(true)} />
-    {settings ? <Settings store={store} st={st} calendar={calendar} hevy={hevy} samsung={samsung} records={records} motion={motion} setMotion={setMotion} onPreview={(x) => { onPreview(x); setSettings(false); }} onClose={() => setSettings(false)} /> : null}
+    {settings ? <Settings live={live} signOut={() => signOutHere(store)} store={store} st={st} calendar={calendar} hevy={hevy} samsung={samsung} records={records} motion={motion} setMotion={setMotion} onPreview={(x) => { onPreview(x); setSettings(false); }} onClose={() => setSettings(false)} /> : null}
   </>;
 }
 

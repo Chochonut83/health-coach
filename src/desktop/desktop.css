@@ -19,6 +19,7 @@ html.is-still,html.is-still *{cursor:none!important}
 
 .today{position:absolute;left:7.2rem;bottom:8.8rem;width:54rem;display:flex;justify-content:space-between;align-items:flex-end;text-shadow:0 0 1.6rem rgba(8,12,20,.7)}
 .today h1{font-size:3.6rem;line-height:1.22}.today p{font-size:2rem;color:#d5e0ec}.today .today__sky{display:flex;align-items:center;gap:1.6rem}.today b{font-weight:300;font-size:3.6rem;line-height:1.22}.today__sky p{font-size:1.8rem}
+.today .today__late{font-size:1.5rem;color:var(--gold)}
 .sky{width:4.6rem;height:4.6rem;fill:none;stroke:#fff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.sky .dots{stroke-width:3}
 
 .board{position:absolute;right:5.6rem;top:9.6rem;width:115.2rem;display:grid;grid-template-columns:repeat(1152,minmax(0,1fr));gap:1.8rem 0}

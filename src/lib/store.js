@@ -13,6 +13,7 @@
 //   app/owner                   { uid }   set once by the first sign-in; nobody else can get in after that
 import { firebaseConfig, appCheckSiteKey } from '../config.js';
 import { addDays, dayKey } from './calc.js';
+import { keepListening } from './live.js';
 
 const COLLECTIONS = ['foods', 'meals', 'supps', 'weights', 'assessments', 'workouts', 'phone'];
 export const HISTORY_DAYS = 120;
@@ -29,13 +30,16 @@ async function firebaseStore() {
   }
   const auth = A.getAuth(app);
   const db = F.initializeFirestore(app, {
-    localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }),
+    // The phone app works offline, so it keeps a copy on the device. The dashboard only has to be live: with a shared copy,
+    // one page does the listening for all of them, and if a wallpaper app pauses that page the rest go stale.
+    localCache: globalThis.location?.pathname.includes('/desktop/') ? F.memoryLocalCache() : F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }),
     ignoreUndefinedProperties: true,
   });
   const sub = (uid, c, id) => (id ? F.doc(db, 'users', uid, c, id) : F.collection(db, 'users', uid, c));
   let uid = null; let onError = () => {};
   // Writes land in the offline cache at once and sync later, so screens never wait for the network.
   const go = (p) => { p.catch((e) => onError(e)); };
+  const live = (q, next, opts = {}) => keepListening((ok, bad) => F.onSnapshot(q, opts, ok, bad), next, (e) => onError(e));
 
   return {
     mode: 'firebase', app,
@@ -76,11 +80,10 @@ async function firebaseStore() {
     subscribe(id, cb) {
       uid = id; const st = empty(); const seen = new Set();
       const push = (k) => { seen.add(k); if (seen.size >= COLLECTIONS.length + 2) cb({ ...st }); };
-      const fail = (e) => onError(e);
       const un = [
-        F.onSnapshot(F.doc(db, 'users', uid), (s) => { st.profile = s.data()?.profile || {}; push('profile'); }, fail),
-        F.onSnapshot(F.query(sub(uid, 'days'), F.where('date', '>=', addDays(dayKey(), -HISTORY_DAYS))), (s) => { st.days = Object.fromEntries(s.docs.map((d) => [d.id, d.data()])); push('days'); }, fail),
-        ...COLLECTIONS.map((c) => F.onSnapshot(['workouts', 'phone'].includes(c) ? F.query(sub(uid, c), F.where('date', '>=', addDays(dayKey(), -HISTORY_DAYS))) : sub(uid, c), (s) => { st[c] = s.docs.map((d) => ({ ...d.data(), id: d.id })); push(c); }, fail)),
+        live(F.doc(db, 'users', uid), (s) => { st.profile = s.data()?.profile || {}; push('profile'); }),
+        live(F.query(sub(uid, 'days'), F.where('date', '>=', addDays(dayKey(), -HISTORY_DAYS))), (s) => { st.days = Object.fromEntries(s.docs.map((d) => [d.id, d.data()])); push('days'); }),
+        ...COLLECTIONS.map((c) => live(['workouts', 'phone'].includes(c) ? F.query(sub(uid, c), F.where('date', '>=', addDays(dayKey(), -HISTORY_DAYS))) : sub(uid, c), (s) => { st[c] = s.docs.map((d) => ({ ...d.data(), id: d.id })); push(c); })),
       ];
       return () => un.forEach((u) => u());
     },
@@ -113,7 +116,11 @@ async function firebaseStore() {
     putNote: (n, data) => go(data ? F.setDoc(sub(uid, 'private', n), data) : F.deleteDoc(sub(uid, 'private', n))),
     /** One entry of a note's list, so two PCs can change different ones at the same time. Null removes it. */
     patchNote: (n, id, v) => go(F.setDoc(sub(uid, 'private', n), { list: { [id]: v || F.deleteField() } }, { merge: true })),
-    watchNote: (n, cb) => F.onSnapshot(sub(uid, 'private', n), (s) => cb(s.data() || null), onError),
+    watchNote: (n, cb) => live(sub(uid, 'private', n), (s) => cb(s.data() || null)),
+    /** True while the connection to the saved data is really open, false when what's shown may be old. */
+    watchLive: (id, cb) => live(F.doc(db, 'users', id), (s) => cb(!s.metadata.fromCache), { includeMetadataChanges: true }),
+    /** Drops the connection and opens a new one, for after a PC sleeps or a wallpaper app pauses the page. */
+    reconnect: async () => { try { await F.disableNetwork(db); } finally { await F.enableNetwork(db); } },
     async exportAll() {
       const out = { exportedAt: new Date().toISOString(), profile: (await F.getDoc(F.doc(db, 'users', uid))).data()?.profile || {} };
       for (const c of ['days', ...COLLECTIONS]) out[c] = (await F.getDocs(sub(uid, c))).docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -164,6 +171,7 @@ function localStore() {
     async getNote(n) { try { return JSON.parse(localStorage.getItem(`${KEY}-note-${n}`)); } catch { return null; } },
     putNote(n, data) { if (data) localStorage.setItem(`${KEY}-note-${n}`, JSON.stringify(data)); else localStorage.removeItem(`${KEY}-note-${n}`); notes[n]?.(data || null); },
     async patchNote(n, id, v) { const list = { ...(await this.getNote(n))?.list }; if (v) list[id] = { ...list[id], ...v }; else delete list[id]; this.putNote(n, { list }); },
+    watchLive(_, f) { window.__live = f; f(true); return () => {}; }, async reconnect() { window.__reconnects = (window.__reconnects || 0) + 1; },
     watchNote(n, f) { notes[n] = f; this.getNote(n).then(f); return () => { delete notes[n]; }; },
     remove(c, id) { st[c] = st[c].filter((x) => x.id !== id); save(); },
     async exportAll() { return { exportedAt: new Date().toISOString(), ...st }; },

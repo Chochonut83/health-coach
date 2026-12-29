@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { calendarScript, placeUrl, readPlaces, wallpaperCode } from '../lib/desk.js';
+import { dayKey } from '../lib/calc.js';
 import { newKey } from '../lib/samsung.js';
 import { readSize, saveMotion, saveSize } from './fit.js';
 
 const when = (t) => new Date(t).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export default function Settings({ store, st, calendar, hevy, samsung, records, motion, setMotion, onPreview, onClose }) {
-  const box = useRef(null); const desk = st.profile.desk || {};
+export default function Settings({ live, signOut, store, st, calendar, hevy, samsung, records, motion, setMotion, onPreview, onClose }) {
+  const box = useRef(null); const last = Math.max(0, ...Object.values(st.days[dayKey()]?.entries || {}).map((e) => e.at || 0)); const desk = st.profile.desk || {};
   useEffect(() => { const d = box.current; d.showModal(); return () => d.close(); }, []);
   const link = (on, at, err, off) => (err ? err : on ? `Connected${at ? `, last checked ${when(at)}` : ''}` : off);
   return <dialog ref={box} className="settings" aria-labelledby="h-set" onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === box.current) onClose(); }}><div className="settings__in">
@@ -17,10 +18,10 @@ export default function Settings({ store, st, calendar, hevy, samsung, records, 
     <Wallpaper store={store} />
     <Size />
     <section><h3>Privacy</h3><label className="check"><input type="checkbox" checked={!!desk.hideNames} onChange={(e) => store.setProfile({ desk: { hideNames: e.target.checked } })} />Hide event and task names, for when others can see your screen</label></section>
-    <section><h3>Your data</h3><p>Hevy: {link(st.profile.hevy?.on, st.profile.hevy?.at, hevy.error, 'not connected')}</p><p>Samsung Health: {link(st.profile.samsung?.on, st.profile.samsung?.at, samsung.error, 'not connected')}</p>
+    <section><h3>Your data</h3><p>Phone app: {live ? 'live' : 'not live right now, reconnecting'}{last ? `. Last food logged today at ${new Date(last).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' })}` : '. No food logged today has arrived'}</p><p className="soft">If food you added is missing here, open Health Coach on your phone and check that you’re signed in.</p><p>Hevy: {link(st.profile.hevy?.on, st.profile.hevy?.at, hevy.error, 'not connected')}</p><p>Samsung Health: {link(st.profile.samsung?.on, st.profile.samsung?.at, samsung.error, 'not connected')}</p>
       <p className="soft">{records.full ? 'PRs are checked against your whole Hevy history.' : 'PRs are checked against the last 4 months until your full Hevy history has been read.'}</p>
       <p className="soft">Food, Hevy and Samsung Health are set up in the main app. Changes to these settings show on all your PCs.</p>
-      <div className="line"><a className="btn" href={import.meta.env.BASE_URL} target="_blank" rel="noreferrer">Open Health Coach</a><button className="btn" onClick={() => store.signOut()}>Sign out on this PC</button></div></section>
+      <div className="line"><a className="btn" href={import.meta.env.BASE_URL} target="_blank" rel="noreferrer">Open Health Coach</a><button className="btn" onClick={signOut}>Sign out on this PC</button></div></section>
     <p className="credits">Weather by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>. Shoe adapted from a 3D model by Shopify, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p>
   </div></dialog>;
 }
