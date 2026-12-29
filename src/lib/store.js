@@ -8,6 +8,7 @@
 //   users/{uid}/private/samsung { key }   the drop box name; messages wait in the Realtime Database until read here
 //   users/{uid}/private/hevy    { key }   the owner's Hevy key; never exported or sent to the AI
 //   users/{uid}/private/calendar { key }   the drop box name for the desktop dashboard's calendar
+//   users/{uid}/private/wallpaper { key } the sign-in link for a wallpaper app
 //   users/{uid}/private/agenda|records|tasks|ticks   calendar events, best lifts and the task list, for the desktop dashboard; never sent to the AI
 //   app/owner                   { uid }   set once by the first sign-in; nobody else can get in after that
 import { firebaseConfig, appCheckSiteKey } from '../config.js';
@@ -44,6 +45,16 @@ async function firebaseStore() {
       const p = new A.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
       await A.signInWithPopup(auth, p);
     },
+    /**
+     * Gives the owner's account a password as a second way in, for places Google's own sign-in refuses to run.
+     * Signing in with it straight away proves that it works. Returns the account's email.
+     */
+    async setPassword(pw) {
+      const me = auth.currentUser; const set = () => A.updatePassword(me, pw);
+      try { await set(); } catch (e) { if (e.code !== 'auth/requires-recent-login') throw e; const p = new A.GoogleAuthProvider(); p.setCustomParameters({ login_hint: me.email }); await A.reauthenticateWithPopup(me, p); await set(); }
+      await A.signInWithEmailAndPassword(auth, me.email, pw); return me.email;
+    },
+    signInPassword: async (email, pw) => { await A.signInWithEmailAndPassword(auth, email, pw); },
     signOut: async () => { await A.signOut(auth); },
     /** First account in becomes the owner. Returns false for anyone else. */
     async checkOwner(user) {
@@ -136,6 +147,8 @@ function localStore() {
     mode: 'local', onError() {},
     onAuth(f) { authCb = f; setTimeout(() => f(user), 0); return () => {}; },
     async signInGoogle() { user = { uid: 'local', displayName: 'You' }; save(); authCb(user); },
+    async setPassword(pw) { localStorage.setItem(`${KEY}-pw`, pw); return 'owner@example.com'; },
+    async signInPassword(_, pw) { if (localStorage.getItem(`${KEY}-pw`) !== pw) throw Object.assign(new Error(), { code: 'auth/invalid-credential' }); user = { uid: 'local' }; save(); authCb(user); },
     async signOut() { user = null; save(); authCb(null); },
     async checkOwner() { return true; },
     subscribe(_, f) { cb = f; setTimeout(() => f(st), 0); return () => { cb = () => {}; }; },

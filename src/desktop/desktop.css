@@ -1,5 +1,5 @@
 /* Drawn on a 1920 by 1080 screen where 1rem is 10px. Everything scales with the window, so any monitor gets the same picture. */
-html{font-size:min(calc(100vw / 192),calc(100vh / 108));--sw:max(100vw,177.78vh);--soft:#cbd7e4;--gold:#f6cd8b}
+html{--fit:1;--W:calc(100vw*var(--fit));--H:calc(100vh*var(--fit));font-size:min(calc(var(--W) / 192),calc(var(--H) / 108));--sw:max(var(--W),calc(var(--H)*1.7778));--clock:.229;--clock-long:.193;--soft:#cbd7e4;--gold:#f6cd8b}
 body{margin:0;font-family:'Figtree Variable',system-ui,sans-serif;font-size:1.6rem;line-height:1.4;color:#fff;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 h1,h2,h3,p,ul,ol,dl,dd{margin:0;padding:0;font-weight:inherit}ul{list-style:none}
 button,input,textarea{font:inherit;color:inherit}button{cursor:pointer}
@@ -7,14 +7,14 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer}
 html.is-still,html.is-still *{cursor:none!important}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .soft,.card small{color:var(--soft)}
-.desk{position:relative;isolation:isolate;min-height:100vh;overflow:hidden}
+.desk{position:relative;isolation:isolate;width:var(--W);height:var(--H);overflow:hidden}
 
-.scene{z-index:-1;position:fixed;left:0;top:0;width:var(--sw);aspect-ratio:16/9}
+.scene{z-index:-1;position:absolute;left:0;top:0;width:var(--sw);aspect-ratio:16/9}
 /* Keeps the date readable when a wide window crops the dark foot of the picture. */
-.desk::after{content:'';z-index:-1;position:fixed;inset:auto 0 0;height:42vh;background:linear-gradient(180deg,rgba(9,13,21,0),rgba(9,13,21,.72))}
+.desk::after{content:'';z-index:-1;position:absolute;inset:auto 0 0;height:42%;background:linear-gradient(180deg,rgba(9,13,21,0),rgba(9,13,21,.72))}
 .scene img{position:absolute;left:0;top:0;width:100%;height:auto;display:block}
-.scene__clock{position:absolute;left:3.1%;top:7.8%;width:31.3%;text-align:center;font-family:'Sofia Sans Extra Condensed Variable',sans-serif;font-variant-numeric:proportional-nums;font-weight:200;font-size:calc(var(--sw)*.229);line-height:.718;letter-spacing:-.007em;color:rgba(255,255,255,.93)}
-.scene__clock.is-long{font-size:calc(var(--sw)*.193);line-height:.85}
+.scene__clock{position:absolute;left:3.1%;top:7.8%;width:31.3%;text-align:center;font-family:'Sofia Sans Extra Condensed Variable',sans-serif;font-variant-numeric:proportional-nums;font-weight:200;font-size:calc(var(--sw)*var(--clock));line-height:.718;letter-spacing:-.007em;color:rgba(255,255,255,.93)}
+.scene__clock.is-long{font-size:calc(var(--sw)*var(--clock-long));line-height:.85}
 
 .today{position:absolute;left:7.2rem;bottom:8.8rem;width:54rem;display:flex;justify-content:space-between;align-items:flex-end;text-shadow:0 0 1.6rem rgba(8,12,20,.7)}
 .today h1{font-size:3.6rem;line-height:1.22}.today p{font-size:2rem;color:#d5e0ec}.today .today__sky{display:flex;align-items:center;gap:1.6rem}.today b{font-weight:300;font-size:3.6rem;line-height:1.22}.today__sky p{font-size:1.8rem}
@@ -52,8 +52,8 @@ html.is-still,html.is-still *{cursor:none!important}
 .tasks input{appearance:none;flex:none;width:2rem;height:2rem;margin:0;border:1.5px solid rgba(255,255,255,.75);border-radius:50%;cursor:pointer}.tasks input:focus-visible{outline-offset:-1px}.tasks input:checked{border-color:#fff;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23121a27' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.500 10.500 3 3 6-7'/%3E%3C/svg%3E") center/contain}
 .is-done span{color:#bccad9;text-decoration:line-through}.tasks button{flex:none;width:2.4rem;height:2.4rem;border:0;border-radius:50%;background:none;font-size:1.8rem;line-height:1}.tasks button:hover{background:rgba(255,255,255,.18)}
 
-.tools{position:absolute;right:5.6rem;bottom:2.4rem;display:flex;gap:1rem;transition:opacity .5s}.tools.is-away:not(:focus-within){opacity:0}
-.tools button,.btn,.settings__top button{border:1px solid rgba(255,255,255,.3);background:rgba(20,28,43,.55);border-radius:1.2rem;padding:.8rem 1.6rem;font-size:1.5rem;text-decoration:none;color:#fff;display:inline-block}
+.tools{position:absolute;right:5.6rem;bottom:5.4rem;display:flex;gap:1rem;transition:opacity .5s}.tools.is-away:not(:focus-within){opacity:0}
+.tools button{padding:.6rem 1.6rem}.tools button,.btn,.settings__top button{border:1px solid rgba(255,255,255,.3);background:rgba(20,28,43,.55);border-radius:1.2rem;padding:.8rem 1.6rem;font-size:1.5rem;text-decoration:none;color:#fff;display:inline-block}
 .tools button:hover,.btn:hover,.settings__top button:hover{background:rgba(70,88,118,.7)}.btn:disabled{opacity:.6;cursor:default}.btn.btn--main{background:#fff;color:#121a27;border-color:#fff;font-weight:600}.btn.btn--main:hover{background:#dfe8f2}.btn.btn--plain{background:none;border-color:transparent;text-decoration:underline;padding-left:0}
 .bad{color:#ffb9a8}
 
@@ -69,10 +69,15 @@ html.is-still,html.is-still *{cursor:none!important}
 .picks button{width:100%;text-align:left;background:none;border:0;border-top:1px solid rgba(255,255,255,.12);padding:10px 4px}.picks button:hover{background:rgba(255,255,255,.08)}
 .steps{padding-left:22px;display:grid;gap:10px;margin:10px 0}.msg:empty{display:none}.msg{margin-top:8px}.credits{color:var(--soft);font-size:14px;padding-top:16px}
 
-/* Squarer windows: the panels move under the clock and the page scrolls. */
-@media (max-aspect-ratio:158/100){
-  html{font-size:calc(100vw / 124)}.desk{overflow:visible;padding-bottom:9rem}.today{position:relative;left:auto;bottom:auto;margin:0 4.4rem;width:auto;padding-top:calc(var(--sw)*.36)}
-  .board{position:relative;right:auto;top:auto;margin:1rem auto 0}html{--soft:#d6e0ea}.today{background:linear-gradient(180deg,rgba(9,13,21,0) 62%,rgba(9,13,21,.6));margin:0;padding-left:4.4rem;padding-right:4.4rem;padding-bottom:2rem}.scene__clock{left:4%}.tools{position:fixed}.door,.desk__wait{right:auto;left:50%;transform:translate(-50%,0);top:62%}
+.door form{display:grid;gap:1.2rem;width:100%}.door form div{display:flex;gap:1rem}.door input{flex:1;min-width:0;background:rgba(10,16,26,.6);border:1px solid rgba(255,255,255,.35);border-radius:1.2rem;padding:1rem 1.6rem;font-size:1.7rem}.door ::placeholder{color:var(--soft);opacity:1}
+.size{align-items:center}.settings .size input{padding:0;border:0;accent-color:#9cc0f0}
+
+/* A wallpaper can't scroll, so every screen shape shows everything at once. */
+@media (max-aspect-ratio:159/100){html{--clock:.198;--clock-long:.158}.scene{left:calc((var(--W) - var(--sw))*.2)}}
+@media (max-aspect-ratio:120/100){
+  html{font-size:min(calc(var(--W) / 124),calc(var(--H) / 154));--clock:.2;--clock-long:.165}.scene{left:calc((var(--W) - var(--sw))*.06)}
+  .board{right:calc((var(--W) - 115.2rem)/2);top:auto;bottom:5.4rem}.today{left:calc((var(--W) - 115.2rem)/2);width:115.2rem;bottom:95.4rem}.tools{bottom:.8rem}.desk::after{height:66%}
+  .door,.desk__wait{right:auto;left:50%;top:62%;transform:translateX(-50%)}
 }
 @media (prefers-reduced-motion:reduce){.tools{transition:none}}
 @media (prefers-reduced-transparency:reduce){.glass{background:#25324a;-webkit-backdrop-filter:none;backdrop-filter:none}}

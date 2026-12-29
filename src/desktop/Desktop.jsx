@@ -1,22 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AUTH_MSG } from '../lib/authmsg.js';
 import { computeTargets, dayKey, keyToDate, weightTrend } from '../lib/calc.js';
-import { deskDay, eventsOn, monthGrid, nextEvent, short, tasksOn, trainingDay } from '../lib/desk.js';
+import { deskDay, eventsOn, monthGrid, nextEvent, readCode, short, tasksOn, trainingDay } from '../lib/desk.js';
 import { hm } from '../lib/samsung.js';
 import { isConfigured, storeReady } from '../lib/store.js';
 import { useHevySync } from '../components/Hevy.jsx';
 import { useSamsungSync } from '../components/Samsung.jsx';
 import { useCalendar, useKeepSyncing, useNightlyRefresh, useNow, useRecords, useTasks, useWeather } from './sync.js';
 import Settings from './Settings.jsx';
+import { useFit } from './fit.js';
 
 const pic = (f) => `${import.meta.env.BASE_URL}desktop/${f}`;
 const time = (t) => new Date(t).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\./g, '');
 const n0 = (n) => n.toLocaleString('en-CA');
 
 // ---------------------------------------------------------------- sign-in and data
+// A wallpaper app opens the page with its own sign-in after the #. Read once, then taken out of the address.
+const startCode = readCode(window.location.hash); if (/^#w=/.test(window.location.hash)) window.history.replaceState(null, '', window.location.pathname);
 function useAccount() {
+  const [linkErr, setLinkErr] = useState(startCode || !window.location.hash ? '' : AUTH_MSG['auth/invalid-credential']);
   const [store, setStore] = useState(null); const [user, setUser] = useState(undefined); const [gate, setGate] = useState(''); const [st, setSt] = useState(null); const [tries, setTries] = useState(0);
-  useEffect(() => { let un; storeReady.then((s) => { setStore(s); s.onError((e) => console.error(e)); un = s.onAuth((u) => { setGate(''); setSt(null); setUser(u); }); }); return () => un?.(); }, []);
+  useEffect(() => { let un; storeReady.then((s) => { setStore(s); s.onError((e) => console.error(e)); let code = startCode; let t;
+    const enter = () => s.signInPassword(code.email, code.pw).then(() => { code = null; }).catch((e) => { if (e.code === 'auth/network-request-failed') { t = setTimeout(enter, 10000); return; } code = null; setLinkErr(AUTH_MSG[e.code] ?? 'The wallpaper link didn’t work. Make a new one in Settings, in Chrome or Edge.'); setUser(null); }); // the network can be late when a PC starts
+    const off = s.onAuth((u) => { setGate(''); setSt(null); if (!u && code) enter(); else setUser(u); }); un = () => { off(); clearTimeout(t); }; }); return () => un?.(); }, []);
   // Asks for the data again each new day, so the 120 days it covers keep moving on a page that never closes.
   const now = useNow(); const day = dayKey(now);
   useEffect(() => {
@@ -24,10 +30,11 @@ function useAccount() {
     store.checkOwner(user).then((ok) => { if (dead) return; if (!ok) { setGate('denied'); return; } setGate('ok'); un = store.subscribe(user.uid, (s) => !dead && setSt(s)); }).catch(() => !dead && setGate('problem'));
     return () => { dead = true; un?.(); };
   }, [store, user, tries, day]);
-  return { store, user, gate, st, now, day, retry: () => { setGate(''); setTries((n) => n + 1); } };
+  return { store, user, gate, st, now, day, linkErr, retry: () => { setGate(''); setTries((n) => n + 1); } };
 }
 
 export default function Desktop() {
+  useFit();
   const acct = useAccount(); const { store, user, gate, st, now, day } = acct;
   const targets = useMemo(() => {
     if (!st) return null; const w = weightTrend(st.weights).pop(); const a = [...st.assessments].filter((x) => x.bodyFat).sort((x, y) => (x.date < y.date ? 1 : -1))[0];
@@ -50,14 +57,19 @@ function Scene({ now }) {
 }
 
 function Door({ acct, setup }) {
-  const { store, gate, retry } = acct; const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  async function go() { setErr(''); setBusy(true); try { await store.signInGoogle(); } catch (e) { setErr(AUTH_MSG[e.code] ?? 'Sign-in didn’t work. Try again.'); } finally { setBusy(false); } }
+  const { store, gate, retry, linkErr } = acct; const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [blocked, setBlocked] = useState(false); const [code, setCode] = useState('');
+  async function go() { setErr(''); setBusy(true); try { await store.signInGoogle(); } catch (e) { if (e.code === 'auth/popup-blocked') setBlocked(true); setErr(AUTH_MSG[e.code] ?? 'Sign-in didn’t work. Try again.'); } finally { setBusy(false); } }
+  async function useLink(e) {
+    e.preventDefault(); const c = readCode(code); if (!c) { setErr('That isn’t a complete wallpaper link. Copy it again.'); return; } setErr(''); setBusy(true);
+    try { await store.signInPassword(c.email, c.pw); } catch (x) { setErr(AUTH_MSG[x.code] ?? 'Sign-in didn’t work. Try again.'); } finally { setBusy(false); }
+  }
   return <main className="door glass"><h1>Health Coach</h1>
     {setup ? <><p>Finish setting up Health Coach first, then come back here.</p><a className="btn" href={import.meta.env.BASE_URL}>Open Health Coach</a></>
       : gate === 'denied' ? <><p>This app belongs to someone else, so this account can’t open it.</p><button className="btn" onClick={() => store.signOut()}>Use another account</button></>
         : gate === 'problem' ? <><p>Couldn’t reach your data. Check your connection and try again.</p><button className="btn" onClick={retry}>Try again</button></>
-          : <><p>Sign in with the same Google account you use on your phone.</p><button className="btn btn--main" disabled={busy} onClick={go}>{isConfigured ? 'Continue with Google' : 'Try it on this device'}</button></>}
-    {err ? <p className="bad" role="alert">{err}</p> : null}</main>;
+          : <><p>Sign in with the same Google account you use on your phone.</p><button className="btn btn--main" disabled={busy} onClick={go}>{isConfigured ? 'Continue with Google' : 'Try it on this device'}</button>
+            {blocked || linkErr ? <form onSubmit={useLink}><p>Using this as a wallpaper? Open this page in Chrome or Edge, then Settings, Wallpaper, and copy the link from there.</p><div><input aria-label="Wallpaper link" placeholder="Or paste it here" value={code} onChange={(e) => setCode(e.target.value)} /><button className="btn" disabled={busy}>Sign in</button></div></form> : null}</>}
+    {linkErr && !err ? <p className="bad" role="alert">{linkErr}</p> : null}{err ? <p className="bad" role="alert">{err}</p> : null}</main>;
 }
 
 // ---------------------------------------------------------------- the board

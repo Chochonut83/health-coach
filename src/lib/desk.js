@@ -179,3 +179,13 @@ export const weatherUrl = ({ lat, lon }) => `https://api.open-meteo.com/v1/forec
 export const placeUrl = (name) => `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=6&language=en&format=json`;
 /** Two decimals is about a kilometre: plenty for weather. */
 export const readPlaces = (d) => (d?.results || []).map((r) => ({ name: [r.name, r.admin1, r.country].filter((x, i, a) => x && a.indexOf(x) === i).join(', '), lat: Math.round(r.latitude * 100) / 100, lon: Math.round(r.longitude * 100) / 100 }));
+
+// ---------------------------------------------------------------- wallpaper link
+// Everything after # stays in the browser: it is never sent to the website's server.
+const enc = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const dec = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
+export const wallpaperCode = (email, pw) => enc(`${email}\n${pw}`);
+/** Takes the whole link or just the part after #w= */
+export function readCode(text) {
+  try { const [email, pw, more] = dec(String(text).trim().split('#w=').pop()).split('\n'); return email.includes('@') && pw?.length >= 40 && more === undefined ? { email, pw } : null; } catch { return null; }
+}

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { calendarScript, placeUrl, readPlaces } from '../lib/desk.js';
+import { calendarScript, placeUrl, readPlaces, wallpaperCode } from '../lib/desk.js';
+import { newKey } from '../lib/samsung.js';
+import { readSize, saveSize } from './fit.js';
 
 const when = (t) => new Date(t).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -11,6 +13,8 @@ export default function Settings({ store, st, calendar, hevy, samsung, records, 
     <div className="settings__top"><h2 id="h-set">Settings</h2><button onClick={onClose}>Close</button></div>
     <Place desk={desk} store={store} />
     <Calendar calendar={calendar} />
+    <Wallpaper store={store} />
+    <Size />
     <section><h3>Privacy</h3><label className="check"><input type="checkbox" checked={!!desk.hideNames} onChange={(e) => store.setProfile({ desk: { hideNames: e.target.checked } })} />Hide event and task names, for when others can see your screen</label></section>
     <section><h3>Your data</h3><p>Hevy: {link(st.profile.hevy?.on, st.profile.hevy?.at, hevy.error, 'not connected')}</p><p>Samsung Health: {link(st.profile.samsung?.on, st.profile.samsung?.at, samsung.error, 'not connected')}</p>
       <p className="soft">{records.full ? 'PRs are checked against your whole Hevy history.' : 'PRs are checked against the last 4 months until your full Hevy history has been read.'}</p>
@@ -30,6 +34,28 @@ function Place({ desk, store }) {
   return <section><h3>Weather</h3>{desk.place ? <p>{desk.place.name}</p> : <p className="soft">Pick a city to show its weather. Only the city is sent to the weather service.</p>}
     <form className="line" onSubmit={find}><input aria-label="City" placeholder={desk.place ? 'Change city' : 'City'} value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn">Search</button></form>
     <p className="msg" role="status">{msg}</p>{list?.length ? <ul className="picks">{list.map((p) => <li key={p.name + p.lat}><button onClick={() => pick(p)}>{p.name}</button></li>)}</ul> : null}</section>;
+}
+
+function Size() {
+  const [n, setN] = useState(readSize); const set = (v) => { setN(v); saveSize(v); };
+  return <section><h3>Size on this screen</h3><p className="soft">If the edges are cut off, make it smaller.</p><div className="line size"><input type="range" aria-label="Size" min="50" max="110" step="1" value={n} onChange={(e) => set(Number(e.target.value))} /><span>{n}%</span>{n !== 100 ? <button className="btn" onClick={() => set(100)}>Reset</button> : null}</div></section>;
+}
+
+const PROBLEM = { 'auth/operation-not-allowed': 'Email/Password sign-in is still off in Firebase. Turn it on (step 1), then try again.', 'auth/popup-blocked': 'Your browser blocked the Google window. Allow pop-ups for this page, then try again.', 'auth/popup-closed-by-user': 'The Google window was closed. Try again.' };
+/** Google won't sign in inside a wallpaper app, so the owner makes a private link here and pastes it there. */
+function Wallpaper({ store }) {
+  const [code, setCode] = useState(''); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(''); const [sure, setSure] = useState(false);
+  useEffect(() => { store.getSecret('wallpaper').then(setCode).catch(() => {}); }, [store]);
+  const url = `${window.location.origin}${window.location.pathname}#w=${code}`;
+  const run = async (f) => { setBusy(true); setMsg(''); try { await f(); } catch (e) { setMsg(PROBLEM[e.code] || 'That didn’t work. Check your connection and try again.'); } finally { setBusy(false); } };
+  const make = () => run(async () => { const pw = newKey(); const c = wallpaperCode(await store.setPassword(pw), pw); store.setSecret('wallpaper', c); setCode(c); setMsg('Your link is ready.'); });
+  const copy = async () => { try { await navigator.clipboard.writeText(url); setMsg('Copied. Paste it into Lively as the web address.'); } catch { setMsg('Your browser blocked copying. Press Copy again, or open this page in Chrome.'); } };
+  return <section><h3>Wallpaper</h3>
+    {code ? <><p>One link works on all your PCs. In Lively Wallpaper, add it as a web address.</p><p className="soft">Treat it like a password: anyone who has it can open your Health Coach. It’s safe on your own PCs. Don’t send it to anyone.</p><div className="line"><button className="btn btn--main" onClick={copy}>Copy the link</button>
+      <button className="btn btn--plain" disabled={busy} onBlur={() => setSure(false)} onClick={() => { if (!sure) { setSure(true); return; } setSure(false); run(async () => { await store.setPassword(newKey()); store.setSecret('wallpaper', ''); setCode(''); setMsg('The old link no longer works.'); }); }}>{sure ? 'Tap again to turn it off' : 'Turn off this link'}</button></div></>
+      : <><p>Shows this behind your desktop icons with Lively Wallpaper. Google won’t sign in there, so you make a private link instead.</p>
+        <ol className="steps"><li>Once only: in <a href="https://console.firebase.google.com/project/health-coach-ccae5/authentication/providers" target="_blank" rel="noreferrer">Firebase sign-in methods</a>, choose Add new provider, Email/Password, switch on the first option and save.</li><li><button className="btn btn--main" disabled={busy} onClick={make}>Make the link</button></li></ol><p className="soft">You may have to sign in again on your phone and other PCs afterwards.</p></>}
+    <p className="msg" role="status">{msg}</p></section>;
 }
 
 function Calendar({ calendar }) {

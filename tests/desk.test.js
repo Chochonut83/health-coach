@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bestLifts, bestSet, calendarScript, deskDay, eventsOn, monthGrid, nextEvent, finishedTasks, oldTicks, readCalendar, readPlaces, readWeather, tasksOn, tickId, trainingDay } from '../src/lib/desk.js';
+import { bestLifts, bestSet, calendarScript, deskDay, eventsOn, monthGrid, nextEvent, finishedTasks, oldTicks, readCalendar, readCode, readPlaces, readWeather, tasksOn, tickId, trainingDay, wallpaperCode } from '../src/lib/desk.js';
 import { LB } from '../src/lib/calc.js';
 
 const T = '2026-12-29';
@@ -74,6 +74,13 @@ describe('desktop: tasks', () => {
     expect(tickId(T, tasks[0])).not.toBe(tickId('2026-12-30', tasks[0])); expect(oldTicks(ticks, T)).toEqual([]); expect(oldTicks(ticks, '2026-12-30')).toEqual([id]);
   });
   it('keeps tasks typed before', () => { const typed = { a: { title: 'Stretch', daily: true, done: '2026-12-28', at: 1 }, c: { title: 'Old', done: '2026-12-28', at: 3 } }; expect(tasksOn({ typed }, T).map((t) => [t.title, t.done])).toEqual([['Stretch', false]]); expect(finishedTasks(typed, T)).toEqual(['c']); });
+});
+
+describe('desktop: wallpaper link', () => {
+  it('survives the trip through an address, and refuses anything else', () => {
+    const pw = 'a1'.repeat(24); const c = wallpaperCode('ownér+x@example.com', pw); expect(c).toMatch(/^[\w-]+$/); expect(readCode(`https://x.invalid/desktop/#w=${c}`)).toEqual({ email: 'ownér+x@example.com', pw }); expect(readCode(c).pw).toBe(pw);
+    for (const bad of ['', '#w=', 'hello', c.slice(0, 20), wallpaperCode('a@b.c', 'short')]) expect(readCode(bad)).toBe(null);
+  });
 });
 
 describe('desktop: weather', () => {
