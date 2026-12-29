@@ -8,7 +8,7 @@
 //   users/{uid}/private/samsung { key }   the drop box name; messages wait in the Realtime Database until read here
 //   users/{uid}/private/hevy    { key }   the owner's Hevy key; never exported or sent to the AI
 //   users/{uid}/private/calendar { key }   the drop box name for the desktop dashboard's calendar
-//   users/{uid}/private/agenda|records|tasks   calendar events, best lifts and the task list, for the desktop dashboard; never sent to the AI
+//   users/{uid}/private/agenda|records|tasks|ticks   calendar events, best lifts and the task list, for the desktop dashboard; never sent to the AI
 //   app/owner                   { uid }   set once by the first sign-in; nobody else can get in after that
 import { firebaseConfig, appCheckSiteKey } from '../config.js';
 import { addDays, dayKey } from './calc.js';

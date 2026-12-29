@@ -52,6 +52,6 @@ Web apps can't read Samsung Health. The HC Webhook Android app reads it through 
 
 - **PRs**: a lift that beats every earlier day's best estimated strength (weight and reps together). The app keeps 120 days, so the dashboard reads the whole Hevy history every 90 days and saves only the best of each exercise, in `users/{uid}/private/records`.
 - **Calendar**: a Google Apps Script in the owner's account (`calendarScript` in `src/lib/desk.js`) posts two weeks of events to `inbox/<48 hex key>`, the same kind of drop box Samsung Health uses. The dashboard moves them to `users/{uid}/private/agenda` and empties the box. No rule changes are needed.
-- **Tasks**: typed on the dashboard and kept in `users/{uid}/private/tasks`. Dated Google Tasks also show, read-only, if the Tasks service is added to the script.
+- **Tasks**: today's calendar events, plus dated Google Tasks if the Tasks service is added to the script. Ticks are kept in `users/{uid}/private/ticks` for the day and never sent back to Google.
 - **Weather**: Open-Meteo, no key. Only the chosen city's coordinates are sent, rounded to two decimals.
 - **Images** in `public/desktop/` were rendered for this app. The shoe is adapted from the Materials Variants Shoe model by Shopify, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and the avocado from a CC0 model, both in the Khronos glTF sample assets. The moon uses a map from the three.js examples.

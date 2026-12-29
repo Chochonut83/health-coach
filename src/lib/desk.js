@@ -97,20 +97,28 @@ export function nextEvent(events, day) {
   for (let i = 1; i <= 13; i += 1) { const d = addDays(day, i); const e = eventsOn(events, d)[0]; if (e) return { ...e, day: d }; }
   return null;
 }
-// ---------------------------------------------------------------- tasks
-/**
- * What's on the list today: your own first, then Google Tasks that are due or late, then what's done.
- * A daily task comes back unticked each morning. Others stay until they're done, then clear overnight.
- */
-export function tasksOn(list, google, today) {
-  const mine = Object.entries(list || {}).filter(([, t]) => t?.title && (t.daily || !t.done || t.done >= today)).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).map(([id, t]) => ({ id, title: t.title, daily: !!t.daily, done: t.done === today }));
-  return [...mine, ...(google || []).filter((t) => t.due <= today).map((t) => ({ google: true, title: t.title, done: false }))].sort((a, b) => a.done - b.done);
+// ---------------------------------------------------------------- today's tasks
+/** A short, safe name for one item on one day, so a tick finds it again after the next calendar update. */
+export function tickId(day, x) {
+  let h = 5381; for (const c of `${x.title}|${x.start || x.from || x.due}`) h = ((h * 33) ^ c.codePointAt(0)) >>> 0;
+  return `t${day.replace(/-/g, '')}${h.toString(36)}`;
 }
-export const finishedTasks = (list, today) => Object.entries(list || {}).filter(([, t]) => !t?.daily && t?.done && t.done < today).map(([id]) => id);
+/**
+ * Today's calendar as a list to tick off: all-day events, then by time, then Google Tasks that are due or late.
+ * `typed` holds tasks typed on the dashboard before the list came from the calendar. They stay until removed.
+ */
+export function tasksOn({ events = [], tasks = [], typed = {}, ticks = {} }, today) {
+  const google = [...eventsOn(events, today).map((e) => ({ title: e.title, start: e.start, from: e.from, kind: 'event' })), ...tasks.filter((t) => t.due <= today).map((t) => ({ title: t.title, due: t.due, kind: 'task', late: t.due < today }))]
+    .map((x) => { const id = tickId(today, x); return { ...x, id, done: !!ticks[id] }; });
+  const own = Object.entries(typed).filter(([, t]) => t?.title && (t.daily || !t.done || t.done >= today)).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).map(([id, t]) => ({ id, title: t.title, kind: 'typed', done: t.done === today }));
+  return [...google, ...own].sort((a, b) => a.done - b.done);
+}
+export const finishedTasks = (typed, today) => Object.entries(typed || {}).filter(([, t]) => !t?.daily && t?.done && t.done < today).map(([id]) => id);
+export const oldTicks = (ticks, today) => Object.entries(ticks || {}).filter(([, t]) => !(t?.day >= today)).map(([id]) => id);
 
 /** The script that runs in the owner's own Google account and sends two weeks of events to the private link. */
 export const calendarScript = (url) => `// Sends your next two weeks of Google Calendar events to Health Coach.
-// It only reads your calendar, and Google Tasks if you added that service. Keep it to yourself: the link below is private.
+// It only reads your calendar and Google Tasks. Keep it to yourself: the link below is private.
 const LINK = '${url}';
 
 function start() {

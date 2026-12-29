@@ -39,14 +39,14 @@ function Calendar({ calendar }) {
   const copy = async () => { try { await navigator.clipboard.writeText(calendarScript(url)); setMsg('Copied.'); } catch { setMsg('Your browser blocked copying. Select the text below and copy it.'); setSteps('text'); } };
   const linked = !!calendar.note;
   return <section><h3>Google Calendar</h3>
-    {!calendar.on ? <><p>Shows today’s events. A small script in your own Google account sends the next two weeks here every 15 minutes, so you never have to sign in again.</p>
+    {!calendar.on ? <><p>Your events and Google Tasks for today become your task list. A small script in your own Google account sends the next two weeks here every 15 minutes, so you never have to sign in again.</p>
       <p className="soft">It only reads. Each update waits on a Google server in the US until a PC picks it up, then sits with your other data in Montréal. The AI coach never sees it.</p><button className="btn btn--main" disabled={busy} onClick={() => run(async () => { setUrl(await calendar.connect()); setSteps(true); })}>Set up calendar</button></>
-      : <>{linked ? <p>Connected. Last change {when(calendar.note.at)}.</p> : null}{calendar.error ? <p className="bad">{calendar.error}</p> : null}
+      : <>{linked ? <><p>Connected. Last change {when(calendar.note.at)}.</p><p className="soft">Ticking something off here doesn’t change it in Google. A Google task comes back the next day until you complete it there too.</p></> : null}{calendar.error ? <p className="bad">{calendar.error}</p> : null}
         {steps || !linked ? <ol className="steps">
           <li><button className="btn btn--main" disabled={!url} onClick={copy}>Copy the script</button></li>
           <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noreferrer">a new Google script</a>, signed in to the account that has your calendar.</li>
           <li>Delete what’s there, paste, and press Ctrl+S to save.</li>
-          <li>Only if you use Google Tasks: press + beside Services on the left, choose Google Tasks API, then Add. Tasks with a date show on their day.</li>
+          <li>Press + beside <b>Services</b> on the left, choose <b>Google Tasks API</b>, then <b>Add</b>. Without this, only events come through, not the tasks you make in Google Calendar.</li>
           <li>Check that the box beside Debug says <b>start</b>, then press <b>Run</b>.</li>
           <li>Google asks for permission. Because you made this script yourself, it warns that it isn’t verified: choose Advanced, then Go to your project. The wording covers editing too, but this script never changes anything.</li>
           <li><button className="btn" disabled={busy} onClick={() => run(async () => { setMsg((await calendar.check()) ? 'Got it. Your calendar is here.' : 'Nothing has arrived yet. Run the script, then check again.'); })}>Check now</button></li></ol>

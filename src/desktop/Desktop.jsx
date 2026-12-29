@@ -73,7 +73,7 @@ function Board({ store, st, targets, now, today }) {
         : !desk.place ? <button className="quiet" onClick={() => setSettings(true)}>Add your city for the weather</button> : null}</header>
     <main className="board">
       <Food food={d.food} /><Sleep sleep={d.sleep} linked={!!st.profile.samsung?.on} /><Steps steps={d.steps} linked={!!st.profile.samsung?.on} />
-      <Workout lift={lift} today={today} linked={!!st.profile.hevy?.on} /><Agenda calendar={calendar} tasks={tasks} hide={!!desk.hideNames} now={now} today={today} onSetup={() => setSettings(true)} />
+      <Workout lift={lift} today={today} linked={!!st.profile.hevy?.on} /><Agenda calendar={calendar} tasks={tasks} hide={!!desk.hideNames} today={today} onSetup={() => setSettings(true)} />
     </main>
     <Tools onSettings={() => setSettings(true)} />
     {settings ? <Settings store={store} st={st} calendar={calendar} hevy={hevy} samsung={samsung} records={records} onClose={() => setSettings(false)} /> : null}
@@ -114,32 +114,19 @@ function Workout({ lift, today, linked }) {
           {rows.length > shown.length ? <tr><th scope="row"><span className="soft">and {rows.length - shown.length} more</span></th><td /><td /><td /></tr> : null}</tbody></table> : null}</>}</section>;
 }
 
-function Agenda({ calendar, tasks, hide, now, today, onSetup }) {
-  const events = calendar.note?.events || []; const list = eventsOn(events, today); const next = nextEvent(events, today); const name = (e) => (hide ? 'Busy' : e.title);
-  const ended = (e) => !e.from && e.end <= now.getTime() && e.start < now.getTime(); const upcoming = list.filter((e) => !ended(e)); const max = 3; const todo = tasksOn(tasks.list, calendar.note?.tasks, today);
-  const rows = todo.length ? upcoming.slice(0, max) : list.length <= max ? list : [...list.filter(ended).slice(-Math.max(0, max - upcoming.length)), ...upcoming].slice(0, max); const more = upcoming.filter((e) => !rows.includes(e)).length;
-  return <section className="card glass agenda" aria-labelledby="h-month"><h2 id="h-month">{now.toLocaleDateString('en-CA', { month: 'long' })}</h2>
+function Agenda({ calendar, tasks, hide, today, onSetup }) {
+  const events = calendar.note?.events || []; const list = tasksOn({ events, tasks: calendar.note?.tasks, typed: tasks.typed, ticks: tasks.ticks }, today);
+  const name = (e) => (hide ? (e.kind && e.kind !== 'event' ? 'Task' : 'Busy') : e.title); const left = list.filter((t) => !t.done).length; const next = left ? null : nextEvent(events, today);
+  const label = (t) => (t.kind === 'event' ? (t.from ? 'All day' : t.start < keyToDate(today).setHours(0, 0, 0, 0) ? 'Now' : time(t.start)) : t.late ? 'Late' : '');
+  return <section className="card glass agenda" aria-labelledby="h-month"><h2 id="h-month">{keyToDate(today).toLocaleDateString('en-CA', { month: 'long' })}</h2>
     <div className="month">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((x, i) => <span key={i} className="month__d" aria-hidden="true">{x}</span>)}
       {monthGrid(today).map((k, i) => (k ? <span key={k} aria-current={k === today ? 'date' : undefined} className={k < today ? 'soft' : ''}>{Number(k.slice(8))}{k > today && eventsOn(events, k).length ? <i title="Something planned" /> : null}</span> : <span key={i} />))}</div>
-    <div className="agenda__list" tabIndex={0} role="group" aria-label="Today">{!calendar.on ? <button className="quiet" onClick={onSetup}>Connect Google Calendar</button>
-      : !calendar.note ? <p className="none">Waiting for your calendar</p>
-        : <>{rows.length ? <ul>{rows.map((e, i) => <li key={i} className={ended(e) ? 'is-past' : ''}><span>{e.from ? 'All day' : e.start < keyToDate(today).setHours(0, 0, 0, 0) ? 'Now' : time(e.start)}</span><span>{name(e)}</span></li>)}</ul> : <p className="soft">{list.length ? 'No more events today' : 'No events today'}</p>}
-          {more ? <small>{more} more today</small> : !upcoming.length && next ? <small>Next: {keyToDate(next.day).toLocaleDateString('en-CA', { weekday: 'long' })}{next.from ? '' : ` ${time(next.start)}`}, {name(next)}</small> : null}</>}
-      <Tasks tasks={tasks} todo={todo} hide={hide} /></div><AddTask onAdd={tasks.add} /></section>;
-}
-
-function Tasks({ tasks, todo, hide }) {
-  if (!todo.length) return null; const name = (t) => (hide ? 'Task' : t.title);
-  return <><h3>Tasks <small>{todo.filter((t) => t.done).length} of {todo.length} done</small></h3>
-    <ul className="tasks">{todo.map((t, i) => <li key={t.id || `g${i}`} className={t.done ? 'is-done' : ''}>
-      {t.google ? <><i className="tasks__g" aria-hidden="true" /><span>{name(t)}</span><small>Google</small></>
-        : <><label><input type="checkbox" checked={t.done} onChange={() => tasks.tick(t)} /><span>{name(t)}</span></label>{t.daily ? <small>daily</small> : null}<button aria-label={`Remove ${name(t)}`} onClick={() => tasks.remove(t.id)}>×</button></>}</li>)}</ul></>;
-}
-function AddTask({ onAdd }) {
-  const [text, setText] = useState(''); const [daily, setDaily] = useState(false);
-  const add = (e) => { e.preventDefault(); if (!text.trim()) return; onAdd(text, daily); setText(''); setDaily(false); };
-  return <form className="addtask" onSubmit={add}><input aria-label="Add a task" placeholder="Add a task" maxLength={140} value={text} onChange={(e) => setText(e.target.value)} />
-    {text.trim() ? <><label><input type="checkbox" checked={daily} onChange={(e) => setDaily(e.target.checked)} />Every day</label><button>Add</button></> : null}</form>;
+    <div className="agenda__top"><h3 id="h-tasks">Today’s tasks</h3>{list.length ? <small>{list.length - left} of {list.length} done</small> : null}</div>
+    <div className="agenda__list" tabIndex={0} role="group" aria-labelledby="h-tasks">
+      {list.length ? <ul className="tasks">{list.map((t) => <li key={t.id} className={t.done ? 'is-done' : ''}><label><input type="checkbox" checked={t.done} onChange={() => tasks.tick(t)} /><span>{name(t)}</span>{label(t) ? <small>{label(t)}</small> : null}</label>
+        {t.kind === 'typed' ? <button aria-label={`Remove ${name(t)}`} onClick={() => tasks.remove(t.id)}>×</button> : null}</li>)}</ul> : null}
+      {!calendar.on ? <button className="quiet" onClick={onSetup}>Connect Google Calendar</button> : !calendar.note ? <p className="none">Waiting for your calendar</p>
+        : <>{list.length ? null : <p>Nothing in your calendar today</p>}{next ? <small>Next: {keyToDate(next.day).toLocaleDateString('en-CA', { weekday: 'long' })}{next.from ? '' : ` ${time(next.start)}`}, {name(next)}</small> : null}</>}</div></section>;
 }
 
 /** Buttons fade away when the mouse has been still for a few seconds, along with the pointer in full screen. */
