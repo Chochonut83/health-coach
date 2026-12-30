@@ -247,7 +247,7 @@ describe('samsung health', () => {
     const targets = computeTargets(man, { weightKg: 85 }); const f = dayFacts({ day: day(E({ name: 'm', serving: {}, n: { kcal: targets.kcal, p: targets.p } }, 1)), days: {}, today: '2026-12-15', targets, profile: man, foods: [], supps: [], weights: [], phone: recs }); const a = eveningAdvice(f);
     expect(a.tonight.join(' ')).toMatch(/slept 5 h 30 min/); expect(a.tomorrow.join(' ')).toMatch(/2,000 steps today, against your usual 9,000/); expect(f.target.kcal).toBe(targets.kcal);
   });
-  it('settings file matches what the sync app imports', () => { const k = newKey(); expect(k).toMatch(/^[0-9a-f]{48}$/); const s = JSON.parse(syncSettings(`https://x/inbox/${k}.json`)); expect(s.webhookConfigs[0].url).toContain(k); expect(s.enabledDataTypes).toEqual(['STEPS', 'SLEEP', 'EXERCISE']); expect(s.syncIntervalMinutes).toBe(180); });
+  it('settings file matches what the sync app imports', () => { const k = newKey(); expect(k).toMatch(/^[0-9a-f]{48}$/); const s = JSON.parse(syncSettings(`https://x/inbox/${k}.json`)); expect(s.webhookConfigs[0].url).toContain(k); expect(s.enabledDataTypes).toEqual(['STEPS', 'SLEEP', 'EXERCISE']); expect(s.syncIntervalMinutes).toBe(15); });
 });
 
 describe('linking food, sleep, training and weight', () => {

@@ -27,7 +27,7 @@ export function useNow() {
 
 /** Hevy and Samsung Health have their own limits on how often they really ask. */
 export function useKeepSyncing({ hevy, samsung, st }) {
-  useEvery(5 * MIN, () => { if (st?.profile?.hevy?.on) hevy.sync().catch(() => {}); if (st?.profile?.samsung?.on) samsung.check().catch(() => {}); }, [!!st?.profile?.hevy?.on, !!st?.profile?.samsung?.on]);
+  useEvery(MIN, () => { if (st?.profile?.hevy?.on) hevy.sync().catch(() => {}); if (st?.profile?.samsung?.on) samsung.check().catch(() => {}); }, [!!st?.profile?.hevy?.on, !!st?.profile?.samsung?.on]);
 }
 
 export function useWeather(place) {

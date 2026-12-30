@@ -81,5 +81,5 @@ export const hm = (min) => `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} 
 export function newKey() { const b = crypto.getRandomValues(new Uint8Array(24)); return [...b].map((x) => x.toString(16).padStart(2, '0')).join(''); }
 /** A settings file HC Webhook can import, so nothing has to be typed on the phone. */
 export function syncSettings(url) {
-  return JSON.stringify({ appVersion: 1, exportedAt: Date.now(), webhookConfigs: [{ url, name: 'Health Coach', isEnabled: true, notifyMode: 'FAILURE_AND_RECOVERY' }], enabledDataTypes: ['STEPS', 'SLEEP', 'EXERCISE'], syncMode: 'INTERVAL', syncIntervalMinutes: 180, stepsResolutionMinutes: -1, dataTypeResolutions: { STEPS: -1, SLEEP: 0 }, localTcpEnabled: false, bucketDedup: true }, null, 1);
+  return JSON.stringify({ appVersion: 1, exportedAt: Date.now(), webhookConfigs: [{ url, name: 'Health Coach', isEnabled: true, notifyMode: 'FAILURE_AND_RECOVERY' }], enabledDataTypes: ['STEPS', 'SLEEP', 'EXERCISE'], syncMode: 'INTERVAL', syncIntervalMinutes: 15, stepsResolutionMinutes: -1, dataTypeResolutions: { STEPS: -1, SLEEP: 0 }, localTcpEnabled: false, bucketDedup: true }, null, 1);
 }
