@@ -46,6 +46,10 @@ Web apps can't read Samsung Health. The HC Webhook Android app reads it through 
 - Rules are in `database.rules.json` (publish them in the Firebase console, Realtime Database, Rules). Anyone holding the key can add a message. Only the paired account can read or delete.
 - `src/lib/samsung.js` decides what counts. Hevy wins: overlapping sessions, and weight training on a Hevy day, are left out.
 
+## Home screen
+
+The phone app opens on Home (`src/components/Home.jsx`): food, sleep, steps, the latest workout, weight, supplements, vitamins, calendar and tasks in one view, over the same mountain and weather as the desktop dashboard. Each panel opens the screen its number comes from. It returns to Home when the app is opened again after 30 minutes. Pictures are in `public/home/`. `npm run test:home` checks it at seven screen sizes.
+
 ## Desktop dashboard
 
 `/desktop/` is a second page for PCs: today's food, last night's sleep, steps, the latest workout with PRs, weather and calendar over a mountain scene. It reads the same data as the phone app and can be installed as its own window.

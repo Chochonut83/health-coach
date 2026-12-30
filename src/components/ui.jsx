@@ -4,6 +4,7 @@ export const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 
 const P = {
+  home: 'M4 11.500 12 4l8 7.500M6.500 9.500V20h11V9.500',
   today: 'M12 3v3M12 18v3M3 12h3M18 12h3M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z', foods: 'M12 8c-2-2-7-1.5-7 4 0 4.5 3 8 5 8 .8 0 1.2-.5 2-.5s1.2.5 2 .5c2 0 5-3.5 5-8 0-5.5-5-6-7-4ZM12 8c0-2 1-4 3-5',
   plus: 'M12 5v14M5 12h14', trends: 'M4 19V5M4 19h16M7 14l4-4 3 3 6-6', coach: 'M4 5h16v11h-8l-5 4v-4H4zM8.5 10.500h7',
   mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM6 11a6 6 0 0 0 12 0M12 17v4', camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z',

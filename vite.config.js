@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => ({
   build: { outDir: mode === 'demo' ? 'dist-demo' : 'dist', chunkSizeWarningLimit: 900, rollupOptions: { input: { main: 'index.html', desktop: 'desktop/index.html' } } },
   plugins: [react(), VitePWA({
     registerType: 'autoUpdate',
-    includeAssets: ['icons/*.png'],
+    includeAssets: ['icons/*.png', 'home/*.{jpg,webp}'],
     workbox: {
       globIgnores: ['share-sw.js', 'assets/desktop-*', 'assets/sofia-*', 'desktop/**'], globPatterns: ['**/*.{js,css,html,woff2,wasm,json}', 'icons/*.png'],
       maximumFileSizeToCacheInBytes: 5e6,

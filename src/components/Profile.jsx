@@ -96,7 +96,7 @@ export default function Profile({ onClose }) {
     <button className="btn wide" disabled={busy} onClick={async () => { setBusy(true); try { download(`health-coach-${dayKey()}.json`, JSON.stringify(await store.exportAll(), null, 1), 'application/json'); } catch { toast('Export needs a connection'); } finally { setBusy(false); } }}>Download a copy of everything</button>
     <button className="btn wide" onClick={() => store.signOut()}>Sign out</button>
     <ConfirmButton className="linkbtn danger" confirm="This can’t be undone. Tap again to erase" onConfirm={async () => { setBusy(true); try { await store.wipe(); onClose(); } catch { toast('Erasing needs a connection'); } finally { setBusy(false); } }}>Erase all my data</ConfirmButton>
-    <p className="muted small credit">Food data: USDA Standard Reference, and Open Food Facts (openfoodfacts.org) under the Open Database Licence.</p></Sheet>;
+    <p className="muted small credit">Food data: USDA Standard Reference, and Open Food Facts (openfoodfacts.org) under the Open Database Licence. Weather: Open-Meteo. Home screen shoe adapted from a 3D model by Shopify, CC BY 4.0.</p></Sheet>;
 }
 function About2({ onBack, onClose }) {
   const { st, store } = useApp(); const [p, setP] = useState(st.profile);

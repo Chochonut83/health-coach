@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Busy, Ctx, Icon, Notice } from './components/ui.jsx';
 import Today, { Activity, NutrientsSheet, WeighIn, mealForHour } from './components/Today.jsx';
+import Home from './components/Home.jsx';
 import Foods from './components/Foods.jsx';
 import Trends from './components/Trends.jsx';
 import Coach, { Evening } from './components/Coach.jsx';
@@ -26,10 +27,10 @@ function Welcome({ store, denied, problem, onRetry }) {
 }
 const GoogleMark = () => <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.100l5.7-5.700C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.500z" /><path fill="#FF3D00" d="M6.3 14.700l6.6 4.800C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.100l5.7-5.700C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.700z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.200l-6.2-5.200C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.500H42V20H24v8h11.300c-.8 2.2-2.2 4.2-4.1 5.600l6.2 5.200C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.500z" /></svg>;
 
-const TABS = [['today', 'Today'], ['foods', 'Foods'], ['trends', 'Trends'], ['coach', 'Coach']];
+const TABS = [['home', 'Home'], ['today', 'Today'], ['foods', 'Foods'], ['trends', 'Trends'], ['coach', 'Coach']];
 
 export default function App() {
-  const [store, setStore] = useState(null); const [user, setUser] = useState(undefined); const [gate, setGate] = useState(''); const [st, setSt] = useState(null); const [tab, setTab] = useState('today'); const [date, setDate] = useState(dayKey()); const [sheet, setSheet] = useState(null); const [msg, setMsg] = useState(null); const [tries, setTries] = useState(0); const asked = useRef('');
+  const [store, setStore] = useState(null); const [user, setUser] = useState(undefined); const [gate, setGate] = useState(''); const [st, setSt] = useState(null); const [tab, setTab] = useState('home'); const [date, setDate] = useState(dayKey()); const [sheet, setSheet] = useState(null); const [msg, setMsg] = useState(null); const [tries, setTries] = useState(0); const asked = useRef('');
   const toast = useCallback((t) => setMsg({ t, k: Date.now() }), []);
   useEffect(() => { if (!msg) return undefined; const t = setTimeout(() => setMsg(null), 2600); return () => clearTimeout(t); }, [msg]);
   useEffect(() => { let un; storeReady.then((s) => { setStore(s); s.onError((e) => { console.error(e); toast(e.code === 'permission-denied' ? 'That wasn’t saved. Sign out and back in.' : 'Something didn’t save. Check your connection.'); }); un = s.onAuth((u) => { setGate(''); setSt(null); setSheet(null); setUser(u); }); }); return () => un?.(); }, []);
@@ -42,6 +43,10 @@ export default function App() {
   const day = useRef(dayKey());
   useEffect(() => { const f = () => { const n = dayKey(); if (document.visibilityState === 'visible' && n !== day.current) { day.current = n; setDate(n); } }; document.addEventListener('visibilitychange', f); const t = setInterval(f, 60000); return () => { document.removeEventListener('visibilitychange', f); clearInterval(t); }; }, []);
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
+  // Opening the app again after a while starts at Home, unless something is half done.
+  const busy = useRef(false); busy.current = !!sheet; const left = useRef(0);
+  useEffect(() => { const f = () => { if (document.visibilityState !== 'visible') { left.current = Date.now(); return; } if (left.current && Date.now() - left.current > 30 * 60000 && !busy.current && !document.querySelector('.scrim')) { setTab('home'); setDate(dayKey()); } left.current = 0; }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, []);
+  const go = (k) => { if (k === 'home' || tab === 'home') setDate(dayKey()); setTab(k); };
 
   const latest = useMemo(() => {
     if (!st) return {}; const w = weightTrend(st.weights).pop(); const a = [...st.assessments].filter((x) => x.bodyFat).sort((x, y) => (x.date < y.date ? 1 : -1))[0];
@@ -73,11 +78,11 @@ export default function App() {
   const S = sheet?.name;
   return (
     <Ctx.Provider value={ctx}>
-      <main className={`app app--${tab}`}>{tab === 'today' ? <Today /> : tab === 'foods' ? <Foods /> : tab === 'trends' ? <Trends /> : <Coach />}</main>
-      <nav className="tabs" aria-label="Main">
-        {TABS.slice(0, 2).map(([k, l]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}><Icon name={k} size={25} />{l}</button>)}
+      <main className={`app app--${tab}`}>{tab === 'home' ? <Home go={go} /> : tab === 'today' ? <Today /> : tab === 'foods' ? <Foods /> : tab === 'trends' ? <Trends /> : <Coach />}</main>
+      <nav className={`tabs ${tab === 'home' ? 'tabs--home' : ''}`} aria-label="Main">
+        {TABS.slice(0, 3).map(([k, l]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => go(k)}><Icon name={k} size={25} />{l}</button>)}
         <button className="tabs__add" aria-label="Add food" onClick={() => setSheet({ name: 'log', props: { meal: mealForHour(new Date().getHours()) } })}><Icon name="plus" size={30} /></button>
-        {TABS.slice(2).map(([k, l]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}><Icon name={k} size={25} />{l}</button>)}
+        {TABS.slice(3).map(([k, l]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => go(k)}><Icon name={k} size={25} />{l}</button>)}
       </nav>
       {S === 'log' ? <Log key={JSON.stringify(sheet.props)} start={sheet.props} onClose={close} /> : null}
       {S === 'weigh' ? <WeighIn onClose={close} /> : null}{S === 'activity' ? <Activity onClose={close} /> : null}{S === 'nutrients' ? <NutrientsSheet onClose={close} /> : null}

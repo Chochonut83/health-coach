@@ -15,7 +15,7 @@ export default function Falling({ kind, amount }) {
       const d = Math.min(window.devicePixelRatio || 1, 1.5); const b = c.getBoundingClientRect(); W = b.width; H = b.height; u = Math.max(0.6, H / 1080); c.width = Math.round(W * d); c.height = Math.round(H * d); g.setTransform(d, 0, 0, d, 0, 0);
       bits = Array.from({ length: n }, () => bit(true)); drops = kind === 'rain' ? Array.from({ length: 26 + amount * 12 }, () => drop(true)) : [];
     };
-    const find = () => { const b = c.getBoundingClientRect(); cards = [...document.querySelectorAll('.card,.door')].map((e) => { const r = e.getBoundingClientRect(); return [r.left - b.left, r.top - b.top, r.right - b.left, r.bottom - b.top]; }); };
+    const find = () => { const b = c.getBoundingClientRect(); cards = [...document.querySelectorAll('.card,.door,.glasscard')].map((e) => { const r = e.getBoundingClientRect(); return [r.left - b.left, r.top - b.top, r.right - b.left, r.bottom - b.top]; }); };
     const over = (x, y) => cards.some((r) => x > r[0] && x < r[2] && y > r[1] && y < r[3]);
     const paint = (dt) => {
       g.clearRect(0, 0, W, H);

@@ -28,6 +28,8 @@ export function Dial({ eaten, target }) {
 function Macros({ total, targets }) {
   return <div className="macros">{['p', 'c', 'f'].map((k) => { const v = Math.round(total[k] || 0); return <div key={k}><div className="macros__l"><span>{NUTRIENTS[k].label}</span><b>{v}<small> / {targets[k]} g</small></b></div><div className="bar"><i className={k} style={{ width: `${Math.min(100, (v / targets[k]) * 100)}%` }} /></div></div>; })}</div>;
 }
+/** How many of the tracked vitamins and minerals have reached their daily target. */
+export function microCount(total, targets) { const keys = VISIBLE_KEYS.filter((k) => ['vitamin', 'mineral'].includes(NUTRIENTS[k].group) && targets[k]); return { met: keys.filter((k) => (total[k] || 0) >= targets[k]).length, of: keys.length }; }
 export function dateLabel(k) { const t = dayKey(); if (k === t) return 'Today'; if (k === addDays(t, -1)) return 'Yesterday'; return keyToDate(k).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' }); }
 
 export default function Today() {
