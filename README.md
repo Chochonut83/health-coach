@@ -54,6 +54,7 @@ The phone app opens on Home (`src/components/Home.jsx`): food, sleep, steps, the
 
 `/desktop/` is a second page for PCs: today's food, last night's sleep, steps, the latest workout with PRs, weather and calendar over a mountain scene. It reads the same data as the phone app and can be installed as its own window.
 
+- **Several monitors**: a wallpaper app can show a copy on each screen, all in one browser. `src/desktop/share.js` lets one copy do the listening, syncing and saving and pass everything to the rest, so they don't use up the six connections a browser allows per server on some networks. `npm run test:monitors` checks it with five.
 - **PRs**: a lift that beats every earlier day's best estimated strength (weight and reps together). The app keeps 120 days, so the dashboard reads the whole Hevy history every 90 days and saves only the best of each exercise, in `users/{uid}/private/records`.
 - **Calendar**: a Google Apps Script in the owner's account (`calendarScript` in `src/lib/desk.js`) posts last month, this month and the next two to `inbox/<48 hex key>`, the same kind of drop box Samsung Health uses. The dashboard moves them to `users/{uid}/private/agenda` and empties the box. No rule changes are needed.
 - **Tasks**: a separate list typed on the dashboard, in `users/{uid}/private/tasks`. Finished ones stay, crossed out, until deleted. A calendar entry titled `Task: ...` joins the list on its day, so an assistant that can write to the calendar can add tasks. The calendar panel only shows what Google has.

@@ -10,7 +10,8 @@
     "test": "vitest run",
     "build:demo": "vite build --mode demo",
     "test:home": "npm run build:demo && node tests/home.mjs",
-    "test:screens": "npm run build:demo && node tests/e2e.mjs && node tests/home.mjs && node tests/desktop.mjs",
+    "test:monitors": "npm run build:demo && node tests/screens.mjs",
+    "test:screens": "npm run build:demo && node tests/e2e.mjs && node tests/home.mjs && node tests/desktop.mjs && node tests/screens.mjs",
     "test:desktop": "npm run build:demo && node tests/desktop.mjs"
   },
   "dependencies": {

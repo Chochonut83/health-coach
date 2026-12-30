@@ -67,7 +67,7 @@ html.is-still,html.is-still *{cursor:none!important}
 .tools button:hover,.btn:hover,.settings__top button:hover{background:rgba(70,88,118,.7)}.btn:disabled{opacity:.6;cursor:default}.btn.btn--main{background:#fff;color:#121a27;border-color:#fff;font-weight:600}.btn.btn--main:hover{background:#dfe8f2}.btn.btn--plain{background:none;border-color:transparent;text-decoration:underline;padding-left:0}
 .bad{color:#ffb9a8}
 
-.desk__wait,.door{position:absolute;right:16rem;top:50%;transform:translateY(-50%)}.desk__wait{font-size:2rem}
+.desk__wait,.door{position:absolute;right:16rem;top:50%;transform:translateY(-50%)}.desk__wait{font-size:2rem;max-width:52rem}
 .door{width:56rem;padding:4.4rem 4.8rem;display:grid;gap:1.8rem;justify-items:start;font-size:1.9rem}.door h1{font-size:4rem;font-weight:300;line-height:1.1}.door .btn{font-size:1.8rem;padding:1.2rem 2.2rem}
 
 /* Settings are read up close, so they use normal text sizes instead of scaling with the screen. */

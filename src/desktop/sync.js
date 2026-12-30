@@ -44,7 +44,7 @@ export function useWeather(place) {
 }
 
 /** Reads the calendar drop box and keeps the newest list with the rest of the owner's data, so every PC has it. */
-export function useCalendar({ ready, st, store }) {
+export function useCalendar({ ready, sync = true, st, store }) {
   const on = !!st?.profile?.desk?.calendar; const [note, setNote] = useState(null); const cur = useRef(null); cur.current = note; const [error, setError] = useState('');
   useEffect(() => (ready && on ? store.watchNote('agenda', setNote) : setNote(null) || undefined), [ready, on, store]);
   const check = useCallback(async () => {
@@ -52,7 +52,7 @@ export function useCalendar({ ready, st, store }) {
     const n = await store.readInbox(key, async (m) => { const r = readCalendar(m); if (r && r.at >= (best?.at || 0)) best = r; if (best && best.at > (cur.current?.at || 0)) store.putNote('agenda', best); });
     setError(''); return best ? n : 0;
   }, [store]);
-  useEvery(2 * MIN, () => { if (ready && on) check().catch(() => setError('Couldn’t check your calendar. It will try again.')); }, [ready, on]);
+  useEvery(2 * MIN, () => { if (ready && sync && on) check().catch(() => setError('Couldn’t check your calendar. It will try again.')); }, [ready, sync, on]);
   return {
     on, note, error, check,
     async connect() { const k = newKey(); await store.openInbox(k); store.setSecret('calendar', k); store.setProfile({ desk: { calendar: true } }); return store.inboxUrl(k); },
@@ -65,22 +65,22 @@ export function useCalendar({ ready, st, store }) {
  * Best lifts from the whole Hevy history. The app keeps 120 days, so without this a lift could be called a PR
  * when it was beaten last year. Read once, then again every 90 days, always before the 120 days run out.
  */
-export function useRecords({ ready, st, store }) {
+export function useRecords({ ready, sync = true, st, store }) {
   const on = !!st?.profile?.hevy?.on; const [rec, setRec] = useState(undefined); const busy = useRef(false);
   useEffect(() => (ready ? store.watchNote('records', setRec) : undefined), [ready, store]);
   useEvery(60 * MIN, async () => {
-    const today = dayKey(); if (!ready || !on || rec === undefined || busy.current || (rec?.built && daysBetween(rec.built, today) < 90)) return; busy.current = true;
+    const today = dayKey(); if (!ready || !sync || !on || rec === undefined || busy.current || (rec?.built && daysBetween(rec.built, today) < 90)) return; busy.current = true;
     try { const key = await store.getSecret('hevy'); if (key) store.putNote('records', { built: today, best: bestLifts(await fetchHevy(key, { pages: 300 }), today) }); } catch { /* Hevy is busy or offline: next hour */ } finally { busy.current = false; }
-  }, [ready, on, rec === undefined, rec?.built]);
+  }, [ready, sync, on, rec === undefined, rec?.built]);
   return { best: rec?.best || null, full: !!rec?.built };
 }
 
 /** The typed task list, shared by all your PCs. A task goes only when its garbage can is clicked. */
-export function useTasks({ store, note, today }) {
+export function useTasks({ store, sync = true, note, today }) {
   const [list, setList] = useState(null); useEffect(() => store.watchNote('tasks', (n) => setList(n?.list || {})), [store]);
   useEffect(() => { // "Task: ..." entries from the calendar, once the saved list is known
-    if (!list) return; tasksToAdd(note, list, today).forEach((t, i) => store.patchNote('tasks', t.id, { title: t.title, done: '', at: Date.now() + i })); oldMarkers(list, today).forEach((id) => store.patchNote('tasks', id, null));
-  }, [list, note, today]);
+    if (!list || !sync) return; tasksToAdd(note, list, today).forEach((t, i) => store.patchNote('tasks', t.id, { title: t.title, done: '', at: Date.now() + i })); oldMarkers(list, today).forEach((id) => store.patchNote('tasks', id, null));
+  }, [list, sync, note, today]);
   return {
     list: list || {}, add: (title) => store.patchNote('tasks', newId(), { title: title.trim().slice(0, 140), done: '', at: Date.now() }),
     tick: (t) => store.patchNote('tasks', t.id, { done: t.done ? '' : dayKey() }), remove: (id) => store.patchNote('tasks', id, id.startsWith('g') ? { title: '', done: '', gone: today } : null),

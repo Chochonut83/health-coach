@@ -10,6 +10,7 @@ import { useCalendar, useKeepSyncing, useNightlyRefresh, useNow, useRecords, use
 import { Sky } from '../components/Sky.jsx';
 import Falling from './Falling.jsx';
 import Settings from './Settings.jsx';
+import { shareStore } from './share.js';
 import { readMotion, useFit } from './fit.js';
 
 const pic = (f) => `${import.meta.env.BASE_URL}desktop/${f}`;
@@ -24,7 +25,7 @@ export const signOutHere = (store) => { leaving = true; return store.signOut(); 
 function useAccount() {
   const [linkErr, setLinkErr] = useState(startCode || !window.location.hash ? '' : AUTH_MSG['auth/invalid-credential']);
   const [store, setStore] = useState(null); const [user, setUser] = useState(undefined); const [gate, setGate] = useState(''); const [st, setSt] = useState(null); const [tries, setTries] = useState(0);
-  useEffect(() => { let un; storeReady.then((s) => { setStore(s); s.onError((e) => console.error(e)); const code = startCode; let t; let refused = false;
+  useEffect(() => { let un; storeReady.then((r) => { const s = shareStore(r); setStore(s); s.onError((e) => console.error(e)); const code = startCode; let t; let refused = false;
     const enter = () => s.signInPassword(code.email, code.pw).catch((e) => { if (e.code === 'auth/network-request-failed') { t = setTimeout(enter, 10000); return; } refused = true; setLinkErr(AUTH_MSG[e.code] ?? 'The wallpaper link didn’t work. Make a new one in Settings, in Chrome or Edge.'); setUser(null); }); // the network can be late when a PC starts
     const off = s.onAuth((u) => { setGate(''); setSt(null); if (!u && code && !refused && !leaving) { setUser(undefined); enter(); } else setUser(u); }); // a sign-in that expires later is renewed from the link too
     un = () => { off(); clearTimeout(t); }; }); return () => un?.(); }, []);
@@ -51,10 +52,15 @@ export default function Desktop() {
   const waiting = !store || user === undefined || (user && !st && gate !== 'denied' && gate !== 'problem');
   return <div className={`desk ${sky?.scene === 'sunny' || sky?.scene === 'snow' ? 'is-bright' : ''}`}>
     <Scene now={now} sky={sky} />{sky?.fall && motion ? <Falling kind={sky.fall} amount={sky.amount} /> : null}
-    {waiting ? <p className="desk__wait" role="status">Opening Health Coach</p>
+    {waiting ? <Waiting />
       : !ready ? <Door acct={acct} setup={!!(user && st)} />
         : <Board store={store} st={st} targets={targets} now={now} today={day} weather={weather} live={live} onPreview={setPreview} motion={motion} setMotion={setMotion} />}
   </div>;
+}
+
+function Waiting() {
+  const [slow, setSlow] = useState(false); useEffect(() => { const t = setTimeout(() => setSlow(true), 25000); return () => clearTimeout(t); }, []);
+  return <p className="desk__wait" role="status">{slow ? 'Still trying to reach your data. This network may be slow or blocking it.' : 'Opening Health Coach'}</p>;
 }
 
 /** The clock stands behind the peak: sky, then time, then the mountain cut out on top. Each weather has its own pair. */
@@ -99,8 +105,9 @@ function useLive(store, user) {
 }
 
 function Board({ store, st, targets, now, today, weather, live, onPreview, motion, setMotion }) {
-  const hevy = useHevySync({ ready: true, st, store }); const samsung = useSamsungSync({ ready: true, st, store }); useKeepSyncing({ hevy, samsung, st });
-  const desk = st.profile.desk || {}; const calendar = useCalendar({ ready: true, st, store }); const tasks = useTasks({ store, note: calendar.note, today }); const records = useRecords({ ready: true, st, store });
+  const [lead, setLead] = useState(store.isLead()); useEffect(() => store.onLead(setLead), [store]); // only one page of several syncs
+  const hevy = useHevySync({ ready: lead, st, store }); const samsung = useSamsungSync({ ready: lead, st, store }); useKeepSyncing({ hevy, samsung, st: lead ? st : null });
+  const desk = st.profile.desk || {}; const calendar = useCalendar({ ready: true, sync: lead, st, store }); const tasks = useTasks({ store, sync: lead, note: calendar.note, today }); const records = useRecords({ ready: true, sync: lead, st, store });
   const [settings, setSettings] = useState(false); useNightlyRefresh(settings);
   const d = useMemo(() => deskDay({ st, today, targets }), [st, today, targets]);
   const lift = useMemo(() => trainingDay(st.workouts, today, st.profile.units || 'lb', records.best), [st.workouts, today, st.profile.units, records.best]);

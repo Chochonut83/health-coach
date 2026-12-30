@@ -44,7 +44,7 @@ async function firebaseStore() {
   return {
     mode: 'firebase', app,
     onError: (f) => { onError = f; },
-    onAuth: (cb) => A.onAuthStateChanged(auth, cb),
+    onAuth: (cb) => A.onAuthStateChanged(auth, (u) => { uid = u?.uid ?? null; cb(u); }),
     async signInGoogle() {
       const p = new A.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
       await A.signInWithPopup(auth, p);
@@ -158,7 +158,7 @@ function localStore() {
     async signInPassword(_, pw) { if (localStorage.getItem(`${KEY}-pw`) !== pw) throw Object.assign(new Error(), { code: 'auth/invalid-credential' }); user = { uid: 'local' }; save(); authCb(user); },
     async signOut() { user = null; save(); authCb(null); },
     async checkOwner() { return true; },
-    subscribe(_, f) { cb = f; setTimeout(() => f(st), 0); return () => { cb = () => {}; }; },
+    subscribe(_, f) { cb = f; window.__listening = (window.__listening || 0) + 1; window.__eat = (kcal) => { st.days = structuredClone(st.days); Object.values(Object.values(st.days)[0].entries)[0].food.n.kcal += kcal; save(); }; setTimeout(() => f(st), 0); return () => { window.__listening -= 1; cb = () => {}; }; }, // the two window entries are for tests of the demo build
     setProfile(p) { st.profile = merge(st.profile, p); save(); },
     setDay(d, p) { st.days = { ...st.days, [d]: { ...merge(st.days[d] || {}, p), date: d } }; save(); },
     removeFromDay(d, kind, id) { const day = { ...st.days[d], [kind]: { ...st.days[d]?.[kind] } }; delete day[kind][id]; st.days = { ...st.days, [d]: day }; save(); },
